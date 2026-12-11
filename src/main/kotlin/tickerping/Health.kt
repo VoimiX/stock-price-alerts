@@ -104,8 +104,9 @@ internal fun healthReport(): Map<String, Any?> {
                     "tracked" to total, "updated" to it.getInt(4), "failed" to failed,
                     "lastDataPollAt" to it.getTimestampFromEpoch(6))
             }.filterNotNull().toMap()
-            report["database"] = mapOf("status" to HealthState.UP, "checkMs" to (System.nanoTime() - start) / 1_000_000)
         }
+        val checkMs = (System.nanoTime() - start) / 1_000_000
+        report["database"] = mapOf("status" to HealthState.UP, "checkMs" to checkMs, "storage" to databaseStorage())
     } catch (_: SQLException) {
         states.add(HealthState.DOWN)
         report["database"] = mapOf("status" to HealthState.DOWN)

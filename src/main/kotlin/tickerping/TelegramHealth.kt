@@ -1,6 +1,13 @@
 package tickerping
 
 import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private val storageTime = DateTimeFormatter.ofPattern("dd.MM HH:mm").withZone(ZoneId.of("Europe/Moscow"))
+private fun Long.megabytes() = "%.2f МБ".format(Locale.ROOT, this / 1_000_000.0).replace('.', ',')
 
 private fun Any?.percent(): String =
     if (this is Number) toString().replace('.', ',') + "%" else "нет данных"
@@ -21,7 +28,8 @@ internal fun formatHealth(report: Map<String, Any?>): String = buildString {
     appendLine("В работе ${uptime.toDays()} д ${uptime.toHoursPart()} ч ${uptime.toMinutesPart()} мин ${uptime.toSecondsPart()} с")
     appendLine()
     val db = report["database"] as Map<*, *>
-    appendLine("PostgreSQL · ${db["status"]}")
+    val latency = db["checkMs"]?.let { " · $it мс" }.orEmpty()
+    appendLine("PostgreSQL · ${db["status"]}$latency")
     val markets = report["markets"] as? Map<*, *>
     val tasks = report["workers"] as Map<*, *>
     for ((key, value) in tasks) {
@@ -36,6 +44,15 @@ internal fun formatHealth(report: Map<String, Any?>): String = buildString {
         appendLine("$label · ${market?.get("status") ?: task["status"]}")
     }
     appendLine()
+    val storage = db["storage"] as? DatabaseStorage
+    if (storage != null) {
+        appendLine("База данных на ${storageTime.format(Instant.parse(storage.measuredAt))} МСК")
+        appendLine("Размер БД · ${storage.sizeBytes.megabytes()}")
+        appendLine("Данные котировок · ${storage.pricesTableBytes.megabytes()}")
+        appendLine("Индексы котировок · ${storage.pricesIndexBytes.megabytes()}")
+        appendLine("Котировок · " + "%,d".format(Locale.ROOT, storage.quoteCount).replace(',', ' '))
+        appendLine()
+    }
     val queue = report["queue"] as? Map<*, *>
     if (queue != null) {
         appendLine("В очереди: ${queue["pending"]}, из них повторных: ${queue["retrying"]}, отклонено: ${queue["rejected"]}")
