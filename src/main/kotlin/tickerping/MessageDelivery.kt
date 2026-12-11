@@ -49,7 +49,8 @@ internal fun deliverNext(send: (OutgoingMessage) -> Unit) {
                 next_attempt_at=case when ? then null else now() + ? * interval '1 second' end
                 where message_id=? and attempts=?""", reason, permanent, delay, message.id, message.attempts)
         }
-        System.err.println("delivery: id=${message.id}, attempt=${message.attempts}, error=$reason, permanent=$permanent")
+        val detail = "Telegram · сообщение ${message.id} · попытка ${message.attempts} · $reason"
+        if (permanent) log.error("$detail · отклонено", e) else log.warn("$detail · повтор через $delay с", e)
         return
     }
     transaction { change("delete from messages where id=?", message.id) }

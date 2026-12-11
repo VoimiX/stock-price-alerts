@@ -39,6 +39,7 @@ MOEX is enabled by default. To enable both markets, set `ENABLED_MARKETS=MOEX,US
 | `/remove US:NVDA 24h` | Remove the daily rule. |
 | `/list` | List active rules. |
 | `/status` | Show uptime, the latest poll for each market, updates, errors, and stale quotes. Quote age includes trading breaks. |
+| `/errors` | Show the last ten warnings and errors since startup, newest first, in Moscow time. |
 | `/health` | Check market workers, Telegram, the delivery queue, PostgreSQL, JVM resources, and cache statistics. |
 
 ### Top movers
@@ -82,6 +83,12 @@ For gaps shorter than 30 minutes since the last completed market poll, TickerPin
 The summary measures each move from the price before the interruption. It includes stocks whose latest price triggered a rule or whose total move exceeded their lowest configured threshold. It also reports how many tickers were unavailable. Once those tickers recover, the bot updates their reference prices without sending a second summary.
 
 After repeated connection failures or an HTTP 429 response, TickerPing pauses MOEX polling and probes the exchange before resuming. The health report shows the next scheduled check in `moexNextProbeAt`.
+
+## Operational alerts and logging
+
+If a market data feed remains unavailable for 15 minutes, TickerPing queues one Telegram alert and another when access returns. A successful response with no new quotes counts as available. PostgreSQL stores the outage state across restarts.
+
+Logback writes WARN and ERROR events to the Docker console. Use `docker compose logs --tail 200 app` and match the `correlationId` from `/errors` to a worker cycle, including parallel MOEX requests. Stack traces omit exception messages. Docker Compose keeps up to five 10 MB log files for the app. The in-memory Telegram history resets on restart.
 
 ## Health endpoint
 

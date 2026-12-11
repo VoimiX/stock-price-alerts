@@ -107,7 +107,8 @@ internal fun healthReport(): Map<String, Any?> {
         }
         val checkMs = (System.nanoTime() - start) / 1_000_000
         report["database"] = mapOf("status" to HealthState.UP, "checkMs" to checkMs, "storage" to databaseStorage())
-    } catch (_: SQLException) {
+    } catch (e: SQLException) {
+        log.error("Ошибка проверки PostgreSQL", e)
         states.add(HealthState.DOWN)
         report["database"] = mapOf("status" to HealthState.DOWN)
     }

@@ -6,6 +6,7 @@ private const val help = """/watch US:NVDA — ±$defaultDailyThreshold% за 24
 /list
 /status
 /health — состояние сервиса, CPU, память и кэш
+/errors — последние 10 предупреждений и ошибок
 /top — лидеры роста и падения за 24 часа
 /top_week — за 7 дней
 /top_month — за 30 дней
@@ -46,6 +47,7 @@ private fun java.sql.Connection.command(input: String): String {
     TopPeriod.entries.firstOrNull { it.command == words.first() }?.let { period ->
         return topCache.get(period) { topMovers(it) }
     }
+    if (words.first() == "/errors") return recentErrors.report()
     if (words.first() == "/health") return formatHealth(healthReport())
     if (words.first() == "/status") return quoteStatus()
     if (words.first() == "/list") return watchList()

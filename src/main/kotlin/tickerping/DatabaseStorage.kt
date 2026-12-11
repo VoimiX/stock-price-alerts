@@ -23,7 +23,7 @@ internal class StorageCache(ticker: Ticker = Ticker.systemTicker()) {
     fun get(load: () -> DatabaseStorage): DatabaseStorage? = try {
         cache.get(Unit) { load() }
     } catch (e: SQLException) {
-        System.err.println("Database storage metrics unavailable (SQLState ${e.sqlState})")
+        log.warn("Недоступна статистика PostgreSQL", e)
         null
     }
 }

@@ -65,3 +65,9 @@ create table if not exists recovery (
     loaded bigint not null default 0,
     final_price numeric
 );
+
+create table if not exists market_outages (
+    market text primary key,
+    started bigint not null,
+    notified boolean not null default false
+);

@@ -28,7 +28,6 @@ internal class MoexCircuit(private val clock: Clock = Clock.systemUTC()) {
         failures = 0
         step = 0
         nextProbe = null
-        println("MOEX: связь восстановлена")
         return true
     }
 
@@ -54,6 +53,6 @@ internal class MoexCircuit(private val clock: Clock = Clock.systemUTC()) {
         val seconds = maxOf(delays[step], (error as? ApiFailure)?.retryAfter ?: 0L)
         step = minOf(step + 1, delays.lastIndex)
         nextProbe = clock.instant().plusSeconds(seconds)
-        System.err.println("MOEX: опрос приостановлен на $seconds с, причина: ${error.javaClass.simpleName}")
+        log.warn("MOEX · опрос приостановлен на $seconds с", error)
     }
 }

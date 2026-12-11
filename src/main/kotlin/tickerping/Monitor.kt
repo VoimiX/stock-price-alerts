@@ -28,10 +28,16 @@ fun startMonitor() {
                 QuoteCursor(symbol, since, symbol in recovering)
             }
         }
-        val result = loader.load(cursors, now, oldest) ?: return@loop
+        val result = loader.load(cursors, now, oldest)
+        val finished = Instant.now().epochSecond
+        if (result == null) {
+            transaction { recordAvailability(loader.market, false, finished) }
+            return@loop
+        }
         transaction {
             if (cursors.any { it.recovering }) finishRecovery(loader.market, now.epochSecond)
-            recordPoll(loader.market, cursors.size, result, Instant.now().epochSecond)
+            result.sourceAvailable?.let { recordAvailability(loader.market, it, finished) }
+            recordPoll(loader.market, cursors.size, result, finished)
         }
     }
 }

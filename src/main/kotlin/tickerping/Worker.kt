@@ -8,18 +8,20 @@ internal fun loop(name: String, delay: Long, timeoutSeconds: Long = 90, action: 
     workers[name] = WorkerPulse(started, timeoutSeconds)
     return thread(name = name) {
         while (true) {
-            try {
-                action()
-                workers[name] = WorkerPulse(started, timeoutSeconds, Instant.now().epochSecond)
-                Thread.sleep(delay)
-            } catch (_: InterruptedException) {
-                return@thread
-            } catch (e: Exception) {
-                workers.computeIfPresent(name) { _, pulse ->
-                    pulse.copy(consecutiveErrors = pulse.consecutiveErrors + 1)
+            correlated {
+                try {
+                    action()
+                    workers[name] = WorkerPulse(started, timeoutSeconds, Instant.now().epochSecond)
+                    Thread.sleep(delay)
+                } catch (_: InterruptedException) {
+                    return@thread
+                } catch (e: Exception) {
+                    workers.computeIfPresent(name) { _, pulse ->
+                        pulse.copy(consecutiveErrors = pulse.consecutiveErrors + 1)
+                    }
+                    log.error("Сбой задачи $name", e)
+                    Thread.sleep(5000)
                 }
-                System.err.println("$name: ${e.javaClass.simpleName}")
-                Thread.sleep(5000)
             }
         }
     }

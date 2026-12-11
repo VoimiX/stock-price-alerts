@@ -7,7 +7,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-internal data class LoadResult(val updated: Int, val failed: Int)
+internal data class LoadResult(val updated: Int, val failed: Int, val sourceAvailable: Boolean? = null)
 
 internal fun Connection.recordPoll(market: Market, total: Int, result: LoadResult, time: Long) {
     change("""insert into quote_polls(market,finished,total,updated,failed,last_data)

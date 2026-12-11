@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 
 fun main() {
+    Thread.setDefaultUncaughtExceptionHandler { _, error -> log.error("Необработанная ошибка", error) }
     initialize()
     startTelegram()
     if (!System.getenv("TELEGRAM_TOKEN").isNullOrBlank()) startMonitor()
