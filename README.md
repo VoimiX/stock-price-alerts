@@ -1,52 +1,99 @@
 # TickerPing
 
-Персональный Telegram-бот на Kotlin/JVM и PostgreSQL. Следит за минутными ценами закрытия MOEX (основной режим TQBR) и американских акций (Alpaca SIP с задержкой). Только команды указанного чата меняют правила.
+TickerPing is a personal Telegram bot that tracks stock prices and sends alerts when prices move beyond your thresholds. It runs on Kotlin/JVM and PostgreSQL. It uses one-minute closing prices from the Moscow Exchange (MOEX, TQBR board) and delayed Alpaca SIP data for US stocks on Nasdaq and NYSE.
 
-## Запуск
+Only the configured Telegram chat can manage alerts. The bot replies in Russian.
 
-В файле `.env` рядом с compose.yaml задайте POSTGRES_PASSWORD, TELEGRAM_TOKEN (BotFather), TELEGRAM_CHAT_ID (числовой ID личного чата). Для США добавьте ALPACA_KEY и ALPACA_SECRET с доступом к историческим SIP bars. Откройте диалог с ботом и нажмите Start.
+## Quick start
 
-Запустите `docker compose up --build -d`. APP_PORT позволяет заменить локальный порт 8080.
+1. Create a bot with [BotFather](https://t.me/BotFather), open a private chat with your bot, and press **Start**.
+2. Create a `.env` file next to [compose.yaml](compose.yaml). Replace the placeholders with a database password, the bot token, and your numeric Telegram chat ID.
 
-## Состояние сервиса
+   ```dotenv
+   POSTGRES_PASSWORD=your_database_password
+   TELEGRAM_TOKEN=your_bot_token
+   TELEGRAM_CHAT_ID=your_numeric_chat_id
+   ENABLED_MARKETS=MOEX
+   ```
 
-`curl http://localhost:8080/health` возвращает JSON. Для короткого ответа используйте `curl -H "Accept: text/plain" http://localhost:8080/health`.
+3. Start the service with Docker Compose.
 
-- `UP` — проверки проходят. Без настроек Telegram мониторинг выключен и `monitoringEnabled=false`.
-- `STARTING` — ожидается первый успешный цикл. До первого завершения опроса рынок виден только в `workers`.
-- `DEGRADED` — есть ошибки отдельных тикеров, временные сбои фоновых задач, повторные отправки, отклонённые сообщения или пустой список включённого рынка.
-- `DOWN` — HTTP 503. Проверка БД не прошла, опрос завершился ошибкой по всем тикерам рынка или нет успешного цикла Telegram/доставки более 90 секунд либо биржи более 300 секунд. Остальные состояния возвращают HTTP 200.
+   ```sh
+   docker compose up --build -d
+   curl http://localhost:8080/health
+   ```
 
-Время в UTC. `lastDataPollAt` — завершение опроса, принёсшего новые цены. Перерыв в торгах сам по себе не снижает статус. `queue.pending` включает повторные отправки, `rejected` показывает сохранённые отказы. Успешный цикл доставки может означать пустую очередь.
+4. Send `/status` to the bot to check the latest poll. Use `/list` to see the active rules.
 
-В `resources` память указана в байтах. `processResidentBytes` — резидентная память процесса в Linux. `heapUsedBytes` и `heapMaxBytes` относятся к куче JVM. Поля `environment*` отражают среду, видимую JVM с учётом доступных ей ограничений контейнера. CPU указан в процентах за недавний интервал, первый замер может быть нулевым. Недоступные метрики возвращают `null`.
+Keep `.env` private. Set `APP_PORT` to override the default local port of 8080.
 
-## Команды
+MOEX is enabled by default. To enable both markets, set `ENABLED_MARKETS=MOEX,US` and add `ALPACA_KEY` and `ALPACA_SECRET` to `.env`. Your Alpaca account needs access to historical SIP bars. Run `docker compose up -d` again to recreate the app container with the new settings.
 
-- `/watch US:NVDA` — уведомить при росте или падении больше 2% за последние 24 часа. Свой порог можно задать командой `/watch US:NVDA 24h 4`.
-- `/watch MOEX:SBER 7d 5` — порог 5% за последние семь суток.
-- `/list` — подписки.
-- `/top`, `/top_week`, `/top_month` — до пяти лидеров роста и падения от 1% за 24 часа, 7 и 30 суток. База сравнения — последняя цена на момент начала периода или раньше. Учитываются только тикеры с базовой ценой и хотя бы одной новой котировкой внутри периода. Результаты хранятся в памяти с момента расчёта для `/top` 2 минуты, для `/top_week` 1 час, для `/top_month` 2 часа. Изменение правил через бота сбрасывает все три рейтинга.
-- `/health` — состояние сервиса, загрузчиков, Telegram, очереди, PostgreSQL и ресурсов JVM. В разделе `topCache` для каждой команды показаны попадания (`hits`) и промахи (`misses`) с момента запуска сервиса.
-- `/status` — последний опрос каждого рынка, обновлённые тикеры, ошибки и устаревшие котировки. Возраст котировки считается по календарному времени, включая перерывы в торгах.
-- `/remove US:NVDA 24h` — удалить правило.
+## Telegram commands
 
-Для поиска стартовой цены при первой загрузке или длительном перерыве запрашивается до 37 суток. Сервис хранит последние 30 суток и одну опорную котировку на границе периода или до неё. При включении правила сервис проверяет последнюю минутную котировку (цену закрытия минуты), затем каждую новую по порядку. Рост считается от минимальной цены закрытия, падение — от максимальной за период от 5 минут до 24 часов (для недельного правила — до 7 суток). Обе границы включены. Время берётся из котировки. Задержка источника и интервал опроса влияют на время доставки. При выходе за порог сообщение сохраняется в очереди PostgreSQL; следующее движение отсчитывается от цены и времени последнего сигнала. Минимальный интервал — пять минут. После истечения окна (24 часа или 7 суток) снова используются экстремумы в пределах окна. При изменении порога сохраняются цена и время последнего сигнала и последняя проверенная минута. Внутриминутные движения не учитываются. После сбоя между отправкой и подтверждением в БД возможна повторная доставка.
+| Command | Action |
+| --- | --- |
+| `/watch US:NVDA` | Alert when NVDA rises or falls by more than 2% within 24 hours. Requires the US market. |
+| `/watch US:NVDA 24h 4` | Set a custom daily threshold of 4%. |
+| `/watch MOEX:SBER 7d 5` | Set a 5% threshold over seven days. |
+| `/remove US:NVDA 24h` | Remove the daily rule. |
+| `/list` | List active rules. |
+| `/status` | Show uptime, the latest poll for each market, updates, errors, and stale quotes. Quote age includes trading breaks. |
+| `/health` | Check market workers, Telegram, the delivery queue, PostgreSQL, JVM resources, and cache statistics. |
 
-При отсутствии данных для сравнения правило ждёт историю. Цены хранятся без поправки на дробления. По каждому рынку используется единый источник для текущих и исторических цен.
+### Top movers
 
-## Восстановление
+Each ranking shows up to five gainers and five losers. Only moves of at least 1% in either direction qualify. TickerPing compares the last available price at or before the start of the period with the latest price in the period. A stock needs both prices to qualify.
 
-Если с завершения предыдущего опроса рынка прошло меньше 30 минут, сервис обрабатывает пропущенные минуты по порядку. При перерыве от 30 минут он догружает доступную историю за последние 30 суток, проверяет только последнюю цену и отправляет одну сводку по рынку. Первичная загрузка без предыдущего опроса сводку не создаёт.
+| Command | Lookback | Cache lifetime |
+| --- | --- | --- |
+| `/top` | 24 hours | 2 minutes |
+| `/top_week` | 7 days | 1 hour |
+| `/top_month` | 30 days | 2 hours |
 
-В сводке показано изменение от цены перед перерывом для тикеров, у которых сработало правило по последней цене или итоговое изменение за весь перерыв превысило минимальный порог тикера. Если часть тикеров недоступна, сводка указывает их количество. При повторной загрузке этих тикеров сервис обновляет точку отсчёта без повторной сводки.
+Caffeine caches each ranking in memory from the time it is calculated. Changing a rule through the bot clears all three rankings. The `topCache` section of the health report shows hits and misses per command since startup.
 
-Для PostgreSQL используется HikariCP с двумя резервными соединениями в простое и пределом в восемь соединений на экземпляр приложения. Ожидание соединения ограничено тремя секундами.
+## Watchlists
 
-## Списки мониторинга
+The December 11, 2026 snapshot contains 65 stocks from the first MOEX listing level and one share class for each of the 25 largest companies by market capitalization listed on Nasdaq or NYSE.
 
-Тикеры хранятся в src/main/resources/universe/moex.json и us.json. Снимок от 11 декабря 2026 года включает 65 акций первого уровня MOEX и по одной бумаге 25 крупнейших компаний с листингом на Nasdaq или NYSE. Для изменения состава отредактируйте JSON и пересоберите образ. Приложение читает файлы при запуске мониторинга. Сетевые запросы за составом и капитализацией отсутствуют. Ключи Alpaca используются для котировок США.
+Edit [moex.json](src/main/resources/universe/moex.json) or [us.json](src/main/resources/universe/us.json) and rebuild the image to change the lists. TickerPing reads them when monitoring starts. It makes no network requests for the list of companies or their market capitalizations. Alpaca credentials are used for US quotes.
 
-Для тикеров создаются суточные правила ±2%. Удалённые из файлов автоматические правила снимаются. Ручные правила и исключения /remove сохраняются.
+Each listed ticker gets a daily ±2% rule. Removing a ticker from a file removes its automatic rule. Manual rules and exclusions made with `/remove` survive restarts.
 
-По умолчанию включена только Мосбиржа. Для обоих рынков задайте ENABLED_MARKETS=MOEX,US в .env рядом с compose.yaml и пересоздайте контейнер приложения. Для HTTPS к iss.moex.com используется Russian Trusted Root CA из ресурсов приложения.
+For HTTPS connections to `iss.moex.com`, the application uses the bundled Russian Trusted Root CA.
+
+## How alerts work
+
+When a rule becomes active, TickerPing checks the latest one-minute close and processes each subsequent close in order. It waits for enough history to make a comparison. It uses the exchange timestamp for each quote.
+
+- **First alert.** A rise is measured from the lowest eligible close and a fall from the highest. The reference quote must be at least five minutes old and at most 24 hours old for daily rules or seven days old for weekly rules. Both time boundaries are inclusive.
+- **Subsequent alerts.** Once the price crosses the threshold, TickerPing queues a message in PostgreSQL. The next comparison uses the price and timestamp of that alert, with a minimum interval of five minutes. When the reference falls outside the rule window, the bot resumes comparing against the lowest and highest eligible closes.
+- **Threshold changes.** Editing a threshold preserves the last alert price, its timestamp, and the last minute checked.
+
+The service stores 30 days of prices plus one reference quote at or before the cutoff. On first load or after a long interruption, it can request up to 37 days of history to find that reference. Each market uses the same source for historical and current prices. Prices are unadjusted for stock splits. Moves within a minute are excluded.
+
+Data feed delays and the polling interval affect delivery time. A crash after Telegram accepts a message but before PostgreSQL records delivery can cause a duplicate.
+
+## Recovery
+
+For gaps shorter than 30 minutes since the last completed market poll, TickerPing processes missed minutes in order. For longer gaps, including exactly 30 minutes, it backfills the available 30-day history, checks the latest price, and sends one summary per market. The initial load produces no recovery summary.
+
+The summary measures each move from the price before the interruption. It includes stocks whose latest price triggered a rule or whose total move exceeded their lowest configured threshold. It also reports how many tickers were unavailable. Once those tickers recover, the bot updates their reference prices without sending a second summary.
+
+After repeated connection failures or an HTTP 429 response, TickerPing pauses MOEX polling and probes the exchange before resuming. The health report shows the next scheduled check in `moexNextProbeAt`.
+
+## Health endpoint
+
+`GET /health` returns JSON. For a short plain-text response, run `curl -H "Accept: text/plain" http://localhost:8080/health`.
+
+| Status | HTTP | Meaning |
+| --- | --- | --- |
+| `UP` | 200 | Checks passed. If Telegram is unconfigured, monitoring stays off and `monitoringEnabled` is `false`. |
+| `STARTING` | 200 | A worker is waiting for its first successful cycle. A market appears only in `workers` until its first completed poll. |
+| `DEGRADED` | 200 | Some tickers failed, a worker encountered a temporary error, messages are awaiting retry or were rejected, or an enabled market has an empty watchlist. |
+| `DOWN` | 503 | The database check failed, all tickers in a market failed, MOEX polling is paused after errors, or a worker timed out. The timeout is 90 seconds for Telegram and delivery and 300 seconds for markets. |
+
+- **Time and delivery.** HTTP timestamps use UTC. `lastDataPollAt` records when the last poll with new prices finished. A trading break alone does not lower the status. `queue.pending` includes retries, and `queue.rejected` counts retained failures. A successful delivery cycle can mean the queue was empty.
+- **Resources.** Memory values are in bytes. `processResidentBytes` reports Linux resident memory. `heapUsedBytes` and `heapMaxBytes` describe the JVM heap. The `environment*` fields reflect the resources visible to the JVM, including container limits it detects. CPU percentages cover a recent interval and may be zero on the first sample. Unavailable metrics return `null`.
+- **Database connections.** HikariCP maintains two idle connections and allows up to eight connections per application instance. The connection acquisition timeout is three seconds.
