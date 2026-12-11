@@ -1,0 +1,67 @@
+create table if not exists stocks (
+    id integer generated always as identity primary key,
+    market text not null,
+    symbol text not null,
+    name text,
+    unique (market, symbol)
+);
+
+create table if not exists prices (
+    stock_id integer not null references stocks(id),
+    ts bigint not null,
+    price numeric not null,
+    primary key (stock_id, ts)
+);
+
+create table if not exists watches (
+    symbol text not null,
+    days integer not null,
+    threshold numeric not null,
+    zone integer not null default 0,
+    checked bigint not null default 0,
+    automatic boolean not null default false,
+    alert_ts bigint,
+    alert_price numeric,
+    primary key (symbol, days)
+);
+
+create table if not exists muted (symbol text primary key);
+
+create table if not exists messages (
+    id bigserial primary key,
+    stock_id integer references stocks(id),
+    body text not null
+);
+
+create table if not exists message_delivery (
+    message_id bigint primary key references messages(id) on delete cascade,
+    attempts integer not null,
+    next_attempt_at timestamptz,
+    last_error text
+);
+
+create table if not exists quote_polls (
+    market text primary key,
+    finished bigint not null,
+    total integer not null,
+    updated integer not null,
+    failed integer not null,
+    last_data bigint
+);
+
+create table if not exists bot_cursor (
+    id integer primary key,
+    next_id bigint not null
+);
+
+create table if not exists recovery (
+    symbol text primary key,
+    stopped_at bigint not null,
+    base_ts bigint not null,
+    base_price numeric not null,
+    ready boolean not null default false,
+    reported boolean not null default false,
+    triggered boolean not null default false,
+    loaded bigint not null default 0,
+    final_price numeric
+);
