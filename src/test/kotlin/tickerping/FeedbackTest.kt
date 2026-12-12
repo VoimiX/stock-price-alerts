@@ -114,10 +114,69 @@ class FeedbackTest : PostgresTest() {
             next(if (index == 10) other else user, "Спасибо")
         }
         send(admin, "/inbox")
-        next(admin, "/inbox 2")
+        click(buttons().getValue("Далее →"))
+        assertContains(buttons().keys, "← Назад")
         send(admin, "/inbox 2")
         val id = next(admin, "Текст-10").substringAfter("#").substringBefore(" ")
         send(admin, "/reply $id Добрый день")
         next(other, "Добрый день")
     }
+    private fun click(data: String, sender: Long = admin, chat: Long = admin) {
+        val query = json.readTree("""{"data":"$data","from":{"id":$sender},
+            "message":{"chat":{"type":"private","id":$chat}}}""")
+        transaction { handleFeedbackButton(query, admin) }
+    }
+
+    private fun buttons(): Map<String, String> {
+        val result = mutableMapOf<String, String>()
+        deliverNext {
+            val payload = json.valueToTree<com.fasterxml.jackson.databind.JsonNode>(it.telegramPayload(admin.toString()))
+            assertEquals(admin, payload.path("chat_id").asLong())
+            for (row in payload.required("reply_markup").required("inline_keyboard")) {
+                for (button in row) result[button["text"].asText()] = button["callback_data"].asText()
+            }
+        }
+        assertTrue(result.isNotEmpty())
+        return result
+    }
+
+    @Test
+    fun notificationButtonIsPrivateAndStaleClicksCannotRedirectAnAnswer() {
+        send(user, "/feedback Идея")
+        val data = buttons().getValue("Ответить")
+        next(user, "Спасибо")
+        click(data, sender = other)
+        click(data, chat = other)
+        assertTrue(messages().isEmpty())
+        click(data)
+        next(admin, "Идея")
+        send(admin, "Спасибо за идею")
+        next(user, "Спасибо за идею")
+        next(admin, "поставлен в очередь")
+        next(admin, "Telegram принял")
+        open()
+        send(admin, "/reply")
+        click(buttons().values.single())
+        next(admin, "Очень полезно")
+        click(data)
+        next(admin, "уже закрыто")
+        send(admin, "Не отправлять")
+        assertTrue(messages().isEmpty())
+    }
+
+    @Test
+    fun bareReplyOpensInboxAndSelectsTheRightRecipient() {
+        open()
+        send(other, "/feedback Второй отзыв")
+        val data = buttons().getValue("Ответить")
+        next(other, "Спасибо")
+        send(admin, "/reply")
+        val options = buttons()
+        assertEquals(2, options.size)
+        click(options.getValue("Ответить #${data.substringAfter(':')}"))
+        next(admin, "Второй отзыв")
+        send(admin, "Для второго автора")
+        next(other, "Для второго автора")
+    }
+
 }

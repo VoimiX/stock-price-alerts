@@ -4,7 +4,7 @@ import java.sql.Connection
 
 private const val MAX_TEXT = 3500
 private const val PAGE_SIZE = 10
-private const val REPLY_HELP = "Чтобы ответить, напишите /reply 42 Текст ответа, заменив 42 номером обращения."
+private const val REPLY_HELP = "Выберите отзыв в /inbox и нажмите «Ответить»."
 private const val CANCEL = "Отмена — /cancel. На ввод есть 15 минут."
 
 private fun Connection.awaitText(chat: Long, ticket: Long? = null) {
@@ -23,7 +23,6 @@ internal fun Connection.feedbackCommand(chat: Long, admin: Long, text: String): 
         return when (parts.first()) {
             "/cancel" -> if (cancelled) "Ввод отменён." else "Нет активного ввода."
             "/feedback" -> submitFeedback(chat, admin, args)
-            "/inbox" -> if (chat == admin) inbox(args) else null
             "/reply" -> if (chat == admin) {
                 val fields = args.split(Regex("\\s+"), limit = 2)
                 val ticket = fields.first().removePrefix("#").toLongOrNull() ?: return REPLY_HELP
@@ -50,12 +49,29 @@ private fun Connection.submitFeedback(chat: Long, admin: Long, text: String): St
     val ticket = rows("insert into feedback(chat_id, body) values (?, ?) returning id", chat, text) {
         it.getLong(1)
     }.single()
-    change("insert into messages(chat_id, body) values (?, ?)", admin,
-        "Новый отзыв #$ticket\n\n$text\n\nОтветить — /reply $ticket Текст ответа")
+    enqueueMenu(admin, "Новый отзыв #$ticket\n\n$text", listOf(button("Ответить", "reply:$ticket")))
     return "Спасибо! Отзыв #$ticket отправлен администратору. Ответ придёт в этот чат."
 }
 
-private fun Connection.inbox(args: String): String {
+private fun button(label: String, data: String) = mapOf("text" to label, "callback_data" to data)
+
+private fun Connection.enqueueMenu(admin: Long, body: String, buttons: List<Map<String, String>>) {
+    if (buttons.isEmpty()) {
+        change("insert into messages(chat_id, body) values (?, ?)", admin, body)
+        return
+    }
+    val markup = json.writeValueAsString(mapOf("inline_keyboard" to buttons.map { listOf(it) }))
+    change("insert into messages(chat_id, body, reply_markup) values (?, ?, ?::jsonb)", admin, body, markup)
+}
+
+internal fun Connection.showInbox(admin: Long, args: String) {
+    change("delete from feedback_drafts where chat_id=?", admin)
+    val buttons = mutableListOf<Map<String, String>>()
+    val body = inbox(args, buttons)
+    enqueueMenu(admin, body, buttons)
+}
+
+private fun Connection.inbox(args: String, buttons: MutableList<Map<String, String>>): String {
     val page = if (args.isBlank()) 1 else args.toIntOrNull()?.takeIf { it > 0 } ?: return "Пример: /inbox 2"
     val count = rows("select count(*) from feedback") { it.getLong(1) }.single()
     if (count == 0L) return "Неотвеченных обращений нет."
@@ -64,15 +80,33 @@ private fun Connection.inbox(args: String): String {
     val lines = rows("""select id, to_char(created_at at time zone 'Europe/Moscow', 'DD.MM HH24:MI'),
         left(body, 120), reply_message_id is not null from feedback order by id limit ? offset ?""",
         PAGE_SIZE, (page - 1L) * PAGE_SIZE) {
+        val ticket = it.getLong(1)
+        if (!it.getBoolean(4)) buttons.add(button("Ответить #$ticket", "reply:$ticket"))
         val status = if (it.getBoolean(4)) " · отправляется" else ""
         val preview = it.getString(3).replace(Regex("\\s+"), " ")
         "#${it.getLong(1)} · ${it.getString(2)} МСК$status\n$preview"
     }
+    if (page > 1) buttons.add(button("← Назад", "inbox:${page - 1}"))
+    if (page < pages) buttons.add(button("Далее →", "inbox:${page + 1}"))
     return buildString {
         appendLine("Без ответа: $count · стр. $page/$pages")
-        appendLine(lines.joinToString("\n\n"))
-        append("Открыть и ответить — /reply номер")
-        if (page < pages) append("\nДалее — /inbox ${page + 1}")
+        append(lines.joinToString("\n\n"))
+    }
+}
+
+internal fun Connection.handleFeedbackButton(query: com.fasterxml.jackson.databind.JsonNode, admin: Long) {
+    val chat = query.path("message").path("chat")
+    if (query.path("from").path("id").asLong() != admin ||
+        chat.path("type").asText() != "private" || chat.path("id").asLong() != admin) return
+    val data = query.path("data").asText()
+    val number = data.substringAfter(":").toLongOrNull()?.takeIf { it > 0 } ?: return
+    when (data.substringBefore(":")) {
+        "inbox" -> showInbox(admin, number.toString())
+        "reply" -> {
+            change("delete from feedback_drafts where chat_id=?", admin)
+            val prompt = queueAnswer(admin, number, "")
+            change("insert into messages(chat_id, body) values (?, ?)", admin, prompt)
+        }
     }
 }
 

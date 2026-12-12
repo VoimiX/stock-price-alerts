@@ -15,10 +15,15 @@ internal data class OutgoingMessage(
     val market: String?,
     val ticker: String?,
     val company: String?,
-    val chatId: String?
+    val chatId: String?,
+    val replyMarkup: com.fasterxml.jackson.databind.JsonNode? = null
 ) {
     fun telegramPayload(adminChat: String): Map<String, Any> {
         val chat = chatId ?: adminChat
+        if (replyMarkup != null && chat == adminChat) {
+            return mapOf("chat_id" to chat, "text" to body, "reply_markup" to replyMarkup,
+                "link_preview_options" to mapOf("is_disabled" to true))
+        }
         if (ticker == null || market == null) {
             val links = rankingLinks(body)
             if (links.isEmpty()) return mapOf("chat_id" to chat, "text" to body)

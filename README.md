@@ -47,7 +47,7 @@ MOEX is enabled by default. To enable both markets, set `ENABLED_MARKETS=MOEX,US
 
 Send `/feedback Your message` or select `/feedback` and send one text message within 15 minutes. Use `/cancel` to stop. Another command also cancels the prompt. The limit is 3,500 UTF-16 code units.
 
-The admin receives a numbered notification. Use `/inbox` or `/inbox 2` to list pending requests, then `/reply 42` to read and answer one, or `/reply 42 Your response` to reply directly. The bot routes replies to the original chat. Telegram acceptance closes the request and deletes the inbox record. Failed deliveries remain open.
+Tap **Ответить** below a new notification, then send your response as the next message. Use `/inbox` or `/reply` to choose a pending request, including older requests without buttons. Use the navigation buttons to switch pages. The direct command `/reply 42 Your response` also works. The bot routes replies to the original chat. Telegram acceptance closes the request and deletes the inbox record. Failed deliveries remain open.
 
 ### Top movers
 

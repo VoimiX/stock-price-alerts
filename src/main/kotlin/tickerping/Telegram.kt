@@ -1,6 +1,20 @@
 package tickerping
 
 internal const val defaultDailyThreshold = "2"
+private val welcome by lazy {
+    val market = if (Market.enabled == setOf(Market.MOEX)) "акциями Московской биржи" else "акциями"
+    """Привет! Я TickerPing. Помогаю следить за $market.
+
+📈 Кто вырос и кто упал за сутки? Посмотри /top.
+За неделю — /top_week, за месяц — /top_month.
+
+В /list найдёшь акции, за которыми я слежу, а в /status — время обновления котировок.
+
+Есть вопрос или идея? Напиши через /feedback. Ответ придёт сюда.
+
+/help — все доступные команды"""
+}
+
 private const val publicHelp = """TickerPing · Мониторинг акций
 /list — отслеживаемые акции и пороги
 /status — состояние котировок
@@ -18,7 +32,7 @@ private const val help = """/watch US:NVDA — ±$defaultDailyThreshold% за 24
 /errors — последние 10 предупреждений и ошибок
 /feedback — написать отзыв
 /inbox — неотвеченные обращения
-/reply 42 — открыть обращение и ответить
+/reply — выбрать отзыв и ответить
 /top — лидеры роста и падения за 24 часа
 /top_week — за 7 дней
 /top_month — за 30 дней
@@ -61,6 +75,7 @@ internal fun java.sql.Connection.command(input: String, isAdmin: Boolean): Strin
     }
     if (words.first() == "/status") return quoteStatus()
     if (words.first() == "/list") return watchList()
+    if (words.first() == "/start") return welcome
     if (!isAdmin) return publicHelp
     if (words.first() == "/errors") return errorLog.report()
     if (words.first() == "/health") return formatHealth(healthReport())
@@ -99,6 +114,9 @@ internal fun java.sql.Connection.handleMessage(message: com.fasterxml.jackson.da
     if (chat.path("type").asText() != "private" || id <= 0 || message.path("from").path("id").asLong() != id) return
     val text = message.path("text").textValue()?.trim() ?: return
     if (text.isEmpty()) return
+    if (id == adminId && (text == "/reply" || text.takeWhile { !it.isWhitespace() } == "/inbox")) {
+        return showInbox(adminId, text.dropWhile { !it.isWhitespace() }.trim())
+    }
     val reply = feedbackCommand(id, adminId, text)
         ?: if (text.startsWith("/")) command(text, isAdmin = id == adminId) else return
     reply.chunked(4000).forEach {
@@ -115,11 +133,21 @@ fun startTelegram() {
     val api = "https://api.telegram.org/bot$token/"
     loop("telegram", 200) {
         val offset = transaction { rows("select next_id from bot_cursor where id=1") { it.getLong(1) }.firstOrNull() ?: 0L }
-        val updates = request(api+"getUpdates", body=mapOf("offset" to offset,"timeout" to 25))
-        for (update in updates.required("result")) transaction {
-            handleMessage(update.path("message"), adminId)
-            change("insert into bot_cursor values(1,?) on conflict(id) do update set next_id=excluded.next_id",
-                update["update_id"].asLong()+1)
+        val updates = request(api+"getUpdates", body=mapOf("offset" to offset, "timeout" to 25,
+            "allowed_updates" to listOf("message", "callback_query")))
+        for (update in updates.required("result")) {
+            val callback = update.get("callback_query")
+            transaction {
+                if (callback != null) handleFeedbackButton(callback, adminId)
+                else handleMessage(update.path("message"), adminId)
+                change("insert into bot_cursor values(1,?) on conflict(id) do update set next_id=excluded.next_id",
+                    update["update_id"].asLong()+1)
+            }
+            if (callback != null) try {
+                request(api+"answerCallbackQuery", body=mapOf("callback_query_id" to callback.path("id").asText()))
+            } catch (e: java.io.IOException) {
+                log.warn("Не удалось подтвердить нажатие кнопки Telegram", e)
+            }
         }
     }
     loop("delivery", 500) {

@@ -28,7 +28,12 @@ class TelegramAccessTest : PostgresTest() {
             receive(command)
             val text = next(guest)
             when (command) {
-                "/start", "/help" -> assertContains(text, "/top_week")
+                "/start" -> {
+                    assertContains(text, "Привет! Я TickerPing")
+                    assertContains(text, "/feedback")
+                    assertContains(text, "/help")
+                }
+                "/help" -> assertContains(text, "/top_week")
                 "/list" -> assertContains(text, "SBER")
                 "/status" -> assertContains(text, "Котировки")
                 else -> assertContains(text, TopPeriod.entries.single { it.command == command }.label)

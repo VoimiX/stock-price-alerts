@@ -34,6 +34,7 @@ create table if not exists messages (
 );
 
 alter table messages add column if not exists chat_id bigint;
+alter table messages add column if not exists reply_markup jsonb;
 
 create table if not exists message_delivery (
     message_id bigint primary key references messages(id) on delete cascade,

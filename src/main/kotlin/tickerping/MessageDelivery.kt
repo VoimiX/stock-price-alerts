@@ -18,14 +18,15 @@ private data class PendingMessage(val id: Long, val content: OutgoingMessage, va
 
 private fun Connection.claimMessage(): PendingMessage? {
     // A lease outlasts the 40-second HTTP timeout and expires if the worker stops.
-    val message = rows("""select m.id, m.body, coalesce(d.attempts, 0), s.market, s.symbol, s.name, m.chat_id
+    val message = rows("""select m.id, m.body, coalesce(d.attempts, 0), s.market, s.symbol, s.name, m.chat_id, m.reply_markup
         from messages m left join message_delivery d on d.message_id=m.id
         left join stocks s on s.id=m.stock_id
         where (d.message_id is null or d.next_attempt_at <= now())
           and not exists (select 1 from message_delivery
               where last_error='HTTP 429' and next_attempt_at > now())
         order by m.id limit 1 for update of m skip locked""") {
-        val content = OutgoingMessage(it.getString(2), it.getString(4), it.getString(5), it.getString(6), it.getString(7))
+        val content = OutgoingMessage(it.getString(2), it.getString(4), it.getString(5), it.getString(6),
+            it.getString(7), it.getString(8)?.let { markup -> json.readTree(markup) })
         PendingMessage(it.getLong(1), content, it.getInt(3) + 1)
     }.firstOrNull() ?: return null
     change("""insert into message_delivery(message_id, attempts, next_attempt_at)
