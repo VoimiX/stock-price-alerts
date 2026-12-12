@@ -14,9 +14,11 @@ internal data class OutgoingMessage(
     val body: String,
     val market: String?,
     val ticker: String?,
-    val company: String?
+    val company: String?,
+    val chatId: String?
 ) {
-    fun telegramPayload(chat: String): Map<String, Any> {
+    fun telegramPayload(adminChat: String): Map<String, Any> {
+        val chat = chatId ?: adminChat
         if (ticker == null || market == null) {
             val links = rankingLinks(body)
             if (links.isEmpty()) return mapOf("chat_id" to chat, "text" to body)

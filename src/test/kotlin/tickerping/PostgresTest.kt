@@ -19,7 +19,7 @@ abstract class PostgresTest {
     }
 
     protected fun watch(ticker: String = symbol, threshold: String = "2") = transaction {
-        assertTrue(command("/watch $ticker 24h $threshold").startsWith("Правило сохранено"))
+        assertTrue(command("/watch $ticker 24h $threshold", isAdmin = true).startsWith("Правило сохранено"))
     }
 
     protected fun quote(minutes: Int, price: String) = Quote(start + minutes * 60L, price.toBigDecimal())

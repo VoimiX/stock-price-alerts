@@ -2,7 +2,7 @@
 
 TickerPing is a personal Telegram bot that tracks stock prices and sends alerts when prices move beyond your thresholds. It runs on Kotlin/JVM and PostgreSQL. It uses one-minute closing prices from the Moscow Exchange (MOEX, TQBR board) and delayed Alpaca SIP data for US stocks on Nasdaq and NYSE.
 
-Only the configured Telegram chat can manage alerts. The bot replies in Russian.
+Anyone can use `/start`, `/help`, `/list`, `/status`, `/top`, `/top_week` and `/top_month` in a private chat. The watchlist and thresholds are public. Set `TELEGRAM_CHAT_ID` to the positive ID of your private admin chat. Only this account can use `/watch`, `/remove`, `/health` and `/errors` and receive automatic alerts. Group messages are ignored. The bot replies in Russian.
 
 ## Quick start
 

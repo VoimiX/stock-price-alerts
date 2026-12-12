@@ -1,6 +1,14 @@
 package tickerping
 
 internal const val defaultDailyThreshold = "2"
+private const val publicHelp = """TickerPing · Мониторинг акций
+/list — отслеживаемые акции и пороги
+/status — состояние котировок
+/top — лидеры роста и падения за 24 часа
+/top_week — за 7 дней
+/top_month — за 30 дней
+/help — список команд"""
+
 private const val help = """/watch US:NVDA — ±$defaultDailyThreshold% за 24 часа
 /watch MOEX:SBER 7d 5
 /list
@@ -42,15 +50,16 @@ private fun formatWatchList(rules: List<ListedWatch>): String {
     return "${first.settings}\n$tickers"
 }
 
-internal fun java.sql.Connection.command(input: String): String {
+internal fun java.sql.Connection.command(input: String, isAdmin: Boolean): String {
     val words = input.trim().split(Regex("\\s+"))
     TopPeriod.entries.firstOrNull { it.command == words.first() }?.let { period ->
-        return topCache.get(period) { topMovers(it) }
+        return topCache.get(period) { topMovers(it) }.ifBlank { "За ${period.label} нет данных о движениях от 1%." }
     }
-    if (words.first() == "/errors") return errorLog.report()
-    if (words.first() == "/health") return formatHealth(healthReport())
     if (words.first() == "/status") return quoteStatus()
     if (words.first() == "/list") return watchList()
+    if (!isAdmin) return publicHelp
+    if (words.first() == "/errors") return errorLog.report()
+    if (words.first() == "/health") return formatHealth(healthReport())
     val symbol = words.getOrNull(1)?.uppercase() ?: return help
     val market = Market.fromSymbol(symbol) ?: return help
     if (market !in Market.enabled) return "Мониторинг $market выключен."
@@ -80,21 +89,30 @@ internal fun java.sql.Connection.command(input: String): String {
     return "Правило сохранено: $symbol, ${days} сут., ±$threshold%. Ожидаю данные."
 }
 
+internal fun java.sql.Connection.handleMessage(message: com.fasterxml.jackson.databind.JsonNode, adminId: Long) {
+    val chat = message.path("chat")
+    val id = chat.path("id").asLong()
+    if (chat.path("type").asText() != "private" || id <= 0 || message.path("from").path("id").asLong() != id) return
+    val text = message.path("text").textValue()?.trim() ?: return
+    if (!text.startsWith("/")) return
+    val reply = command(text, isAdmin = id == adminId)
+    reply.chunked(4000).forEach {
+        change("insert into messages(body, chat_id) values (?, ?)", it, id)
+    }
+}
+
 fun startTelegram() {
     val token = System.getenv("TELEGRAM_TOKEN").orEmpty()
     val chat = System.getenv("TELEGRAM_CHAT_ID").orEmpty()
     if (token.isBlank() && chat.isBlank()) return
-    require(token.isNotBlank() && chat.toLongOrNull() != null) { "Задайте TELEGRAM_TOKEN и TELEGRAM_CHAT_ID" }
+    val adminId = chat.toLongOrNull()
+    require(token.isNotBlank() && adminId != null && adminId > 0) { "Задайте TELEGRAM_TOKEN и TELEGRAM_CHAT_ID" }
     val api = "https://api.telegram.org/bot$token/"
     loop("telegram", 200) {
         val offset = transaction { rows("select next_id from bot_cursor where id=1") { it.getLong(1) }.firstOrNull() ?: 0L }
         val updates = request(api+"getUpdates", body=mapOf("offset" to offset,"timeout" to 25))
         for (update in updates.required("result")) transaction {
-            val message = update.path("message")
-            if (message.path("chat").path("id").asText() == chat && message.path("text").isTextual) {
-                val reply = command(message["text"].asText())
-                reply.chunked(4000).forEach { change("insert into messages(body) values (?)",it) }
-            }
+            handleMessage(update.path("message"), adminId)
             change("insert into bot_cursor values(1,?) on conflict(id) do update set next_id=excluded.next_id",
                 update["update_id"].asLong()+1)
         }

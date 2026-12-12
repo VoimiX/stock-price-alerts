@@ -16,7 +16,7 @@ class PriceCleanupTest : PostgresTest() {
         val disabled = "US:NVDA"
         watch()
         watch(removed)
-        transaction { command("/remove $removed 24h") }
+        transaction { command("/remove $removed 24h", isAdmin = true) }
         val tickers = listOf(symbol, removed, disabled)
         for (ticker in tickers) {
             transaction {

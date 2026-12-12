@@ -18,14 +18,14 @@ private data class PendingMessage(val id: Long, val content: OutgoingMessage, va
 
 private fun Connection.claimMessage(): PendingMessage? {
     // A lease outlasts the 40-second HTTP timeout and expires if the worker stops.
-    val message = rows("""select m.id, m.body, coalesce(d.attempts, 0), s.market, s.symbol, s.name
+    val message = rows("""select m.id, m.body, coalesce(d.attempts, 0), s.market, s.symbol, s.name, m.chat_id
         from messages m left join message_delivery d on d.message_id=m.id
         left join stocks s on s.id=m.stock_id
         where (d.message_id is null or d.next_attempt_at <= now())
           and not exists (select 1 from message_delivery
               where last_error='HTTP 429' and next_attempt_at > now())
         order by m.id limit 1 for update of m skip locked""") {
-        val content = OutgoingMessage(it.getString(2), it.getString(4), it.getString(5), it.getString(6))
+        val content = OutgoingMessage(it.getString(2), it.getString(4), it.getString(5), it.getString(6), it.getString(7))
         PendingMessage(it.getLong(1), content, it.getInt(3) + 1)
     }.firstOrNull() ?: return null
     change("""insert into message_delivery(message_id, attempts, next_attempt_at)
@@ -42,7 +42,7 @@ internal fun deliverNext(send: (OutgoingMessage) -> Unit) {
     } catch (e: IOException) {
         val failure = e as? ApiFailure
         val reason = failure?.let { "HTTP ${it.code}" } ?: e.javaClass.simpleName
-        val permanent = failure?.code in listOf(400, 413) && failure?.retryAfter == null
+        val permanent = failure?.code in listOf(400, 403, 413) && failure?.retryAfter == null
         val delay = failure?.retryAfter ?: minOf(300L, 5L shl (message.attempts - 1).coerceAtMost(6))
         transaction {
             change("""update message_delivery set last_error=?,
