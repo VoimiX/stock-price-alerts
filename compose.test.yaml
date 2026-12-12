@@ -1,0 +1,33 @@
+name: tickerping-tests
+services:
+  test-db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: tickerping_test
+      POSTGRES_USER: tickerping
+      POSTGRES_PASSWORD: local-test-only
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U tickerping -d tickerping_test"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+  tests:
+    image: gradle:8.13-jdk21
+    working_dir: /app
+    volumes:
+      - ./src:/app/src:ro
+      - ./build.gradle.kts:/app/build.gradle.kts:ro
+      - ./settings.gradle.kts:/app/settings.gradle.kts:ro
+      - gradle-cache:/home/gradle/.gradle
+    environment:
+      JDBC_URL: jdbc:postgresql://test-db:5432/tickerping_test
+      POSTGRES_PASSWORD: local-test-only
+      ENABLED_MARKETS: MOEX
+    depends_on:
+      test-db:
+        condition: service_healthy
+    command: ["gradle", "--no-daemon", "test", "--rerun-tasks"]
+volumes:
+  gradle-cache:

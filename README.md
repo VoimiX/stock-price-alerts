@@ -108,3 +108,20 @@ For a native installation, set `HTTP_BIND_HOST=127.0.0.1` to keep the endpoint l
 - **Linux host metrics.** Every five seconds the service samples the Linux system visible through `/proc`, which can include other containers. RAM usage is total minus available memory. SWAP usage is total minus free swap. `swapInBytesPerSecond`, `swapOutBytesPerSecond`, and `ioWaitPercent` use the last two samples and are null during warm-up. Telegram uses decimal MB and KB/s.
 - **Database storage.** `database.storage` reports the database size, the size of the `prices` table and its indexes in bytes, the exact quote count, and the UTC measurement time. The first request after one hour refreshes the snapshot. Database health and check latency are measured on every request.
 - **Database connections.** HikariCP maintains two idle connections and allows up to eight connections per application instance. The connection acquisition timeout is 10 seconds.
+
+## Tests
+
+Run the full suite from the repository root with Docker Compose.
+
+```sh
+docker compose -f compose.test.yaml up --abort-on-container-exit --exit-code-from tests
+docker compose -f compose.test.yaml down
+```
+
+The test stack starts PostgreSQL 16 with temporary storage and no published ports.
+It uses synthetic quotes and simulates Telegram responses. The restart test starts
+a fresh JVM against the same temporary database. The Gradle dependency cache
+persists between runs.
+
+Running `gradle test` outside the test stack skips the PostgreSQL tests.
+They reset the tables before each case and require the dedicated test JDBC URL.

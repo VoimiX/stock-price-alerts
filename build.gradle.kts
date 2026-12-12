@@ -14,3 +14,8 @@ dependencies {
 }
 kotlin { jvmToolchain(21) }
 application { mainClass.set("tickerping.MainKt") }
+
+tasks.test {
+    systemProperty("test.classpath", classpath.asPath)
+    testLogging { events("passed", "skipped", "failed") }
+}

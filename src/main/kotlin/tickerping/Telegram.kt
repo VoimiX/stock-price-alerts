@@ -42,7 +42,7 @@ private fun formatWatchList(rules: List<ListedWatch>): String {
     return "${first.settings}\n$tickers"
 }
 
-private fun java.sql.Connection.command(input: String): String {
+internal fun java.sql.Connection.command(input: String): String {
     val words = input.trim().split(Regex("\\s+"))
     TopPeriod.entries.firstOrNull { it.command == words.first() }?.let { period ->
         return topCache.get(period) { topMovers(it) }
