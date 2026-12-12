@@ -15,16 +15,19 @@ internal data class DatabaseStorage(
 )
 
 internal class StorageCache(ticker: Ticker = Ticker.systemTicker()) {
+    @Volatile
+    private var lastSuccessful: DatabaseStorage? = null
+
     private val cache = Caffeine.newBuilder()
         .ticker(ticker)
         .expireAfterWrite(Duration.ofHours(1))
         .build<Unit, DatabaseStorage>()
 
     fun get(load: () -> DatabaseStorage): DatabaseStorage? = try {
-        cache.get(Unit) { load() }
+        cache.get(Unit) { load().also { lastSuccessful = it } }
     } catch (e: SQLException) {
         log.warn("Недоступна статистика PostgreSQL", e)
-        null
+        lastSuccessful
     }
 }
 
@@ -34,7 +37,7 @@ internal fun databaseStorage() = storageCache.get {
     // Keep an optional metrics timeout isolated from the live database check.
     transaction {
         isReadOnly = true
-        createStatement().use { it.execute("set local statement_timeout = '2s'") }
+        createStatement().use { it.execute("set local statement_timeout = '10s'") }
         rows("""select pg_database_size(current_database()), pg_table_size('tp.prices'),
             pg_indexes_size('tp.prices'), count(*) from tp.prices""") {
             DatabaseStorage(it.getLong(1), it.getLong(2), it.getLong(3), it.getLong(4), Instant.now().toString())
