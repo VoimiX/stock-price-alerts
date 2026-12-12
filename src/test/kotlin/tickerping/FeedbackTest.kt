@@ -179,4 +179,32 @@ class FeedbackTest : PostgresTest() {
         next(other, "Для второго автора")
     }
 
+
+    @Test
+    fun adminCannotSubmitFeedbackAndKeepsActiveReply() {
+        for (command in listOf("/start", "/help")) {
+            send(admin, command)
+            val text = next(admin, "/inbox")
+            assertContains(text, "/reply")
+            assertFalse("/feedback" in text)
+        }
+        send(admin, "/feedback")
+        send(admin, "/feedback Тест")
+        assertTrue(messages().isEmpty())
+        send(admin, "/inbox")
+        next(admin, "Неотвеченных обращений нет")
+        val id = open()
+        send(admin, "/reply $id")
+        next(admin, "Очень полезно")
+        send(admin, "/feedback")
+        send(admin, "Ответ на отзыв")
+        next(user, "Ответ на отзыв")
+    }
+
+    @Test
+    fun oldAdminFeedbackPromptCannotCreateTicket() {
+        transaction { change("insert into feedback_drafts(chat_id, expires_at) values (?, now() + interval '1 minute')", admin) }
+        send(admin, "Старый черновик")
+        assertTrue(messages().isEmpty())
+    }
 }

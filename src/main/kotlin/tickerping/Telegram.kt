@@ -1,9 +1,11 @@
 package tickerping
 
 internal const val defaultDailyThreshold = "2"
-private val welcome by lazy {
+private fun welcome(isAdmin: Boolean): String {
     val market = if (Market.enabled == setOf(Market.MOEX)) "акциями Московской биржи" else "акциями"
-    """Привет! Я TickerPing 🤑
+    val feedback = if (isAdmin) "Отзывы пользователей — /inbox. Выбрать отзыв и ответить — /reply."
+        else "Есть вопрос или идея? Напиши через /feedback. Ответ придёт сюда."
+    return """Привет! Я TickerPing 🤑
 Помогаю следить за $market.
 
 📈 Кто вырос и кто упал за сутки? Посмотри /top.
@@ -12,7 +14,7 @@ private val welcome by lazy {
 🎰 Какие акции я отслеживаю? Открой /list.
 В /status можно проверить, когда обновились котировки.
 
-💬 Есть вопрос или идея? Напиши через /feedback. Ответ придёт сюда.
+💬 $feedback
 
 /help — все доступные команды"""
 }
@@ -33,7 +35,6 @@ private const val help = """/watch US:NVDA — ±$defaultDailyThreshold% за 24
 /stats — статистика пользователей
 /health — состояние сервиса, CPU, память и кэш
 /errors — последние 10 предупреждений и ошибок
-/feedback — написать отзыв
 /inbox — неотвеченные обращения
 /reply — выбрать отзыв и ответить
 /top — лидеры роста и падения за 24 часа
@@ -78,7 +79,7 @@ internal fun java.sql.Connection.command(input: String, isAdmin: Boolean): Strin
     }
     if (words.first() == "/status") return quoteStatus()
     if (words.first() == "/list") return watchList()
-    if (words.first() == "/start") return welcome
+    if (words.first() == "/start") return welcome(isAdmin)
     if (!isAdmin) return publicHelp
     if (words.first() == "/stats") return userStats()
     if (words.first() == "/errors") return errorLog.report()
@@ -119,8 +120,10 @@ internal fun java.sql.Connection.handleMessage(message: com.fasterxml.jackson.da
     val text = message.path("text").textValue()?.trim() ?: return
     if (text.isEmpty() || message.path("from").path("is_bot").asBoolean()) return
     if (id != adminId) recordActivity(message, text)
-    if (id == adminId && (text == "/reply" || text.takeWhile { !it.isWhitespace() } == "/inbox")) {
-        return showInbox(adminId, text.dropWhile { !it.isWhitespace() }.trim())
+    if (id == adminId) {
+        val name = text.takeWhile { !it.isWhitespace() }
+        if (name.substringBefore('@') == "/feedback") return
+        if (text == "/reply" || name == "/inbox") return showInbox(adminId, text.drop(name.length).trim())
     }
     val reply = feedbackCommand(id, adminId, text)
         ?: if (text.startsWith("/")) command(text, isAdmin = id == adminId) else return

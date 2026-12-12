@@ -35,7 +35,7 @@ internal fun Connection.feedbackCommand(chat: Long, admin: Long, text: String): 
     val ticket = rows("""delete from feedback_drafts where chat_id=? and expires_at > now()
         returning coalesce(ticket_id, 0)""", chat) { it.getLong(1) }.singleOrNull() ?: return null
     return when {
-        ticket == 0L -> submitFeedback(chat, admin, text)
+        ticket == 0L -> if (chat == admin) null else submitFeedback(chat, admin, text)
         chat == admin -> queueAnswer(admin, ticket, text)
         else -> null
     }
