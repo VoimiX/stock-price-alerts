@@ -39,7 +39,7 @@ MOEX is enabled by default. To enable both markets, set `ENABLED_MARKETS=MOEX,US
 | `/remove US:NVDA 24h` | Remove the daily rule. |
 | `/list` | List active rules. |
 | `/status` | Show uptime, the latest poll for each market, updates, errors, and stale quotes. Quote age includes trading breaks. |
-| `/errors` | Show the last ten warnings and errors since startup, newest first, in Moscow time. |
+| `/errors` | Show the last ten warnings and errors across current and rotated logs, newest first, in Moscow time. |
 | `/health` | Check market workers, Telegram, the delivery queue, PostgreSQL, JVM resources, and cache statistics. |
 
 ### Top movers
@@ -88,9 +88,11 @@ After repeated connection failures or an HTTP 429 response, TickerPing pauses MO
 
 If a market data feed remains unavailable for 15 minutes, TickerPing queues one Telegram alert and another when access returns. A successful response with no new quotes counts as available. PostgreSQL stores the outage state across restarts.
 
-Logback writes WARN and ERROR events to the Docker console. Use `docker compose logs --tail 200 app` and match the `correlationId` from `/errors` to a worker cycle, including parallel MOEX requests. Stack traces omit exception messages. Docker Compose keeps up to five 10 MB log files for the app. The in-memory Telegram history resets on restart.
+Logback sends WARN and ERROR events to the console. Only TickerPing application events also go to `tickerping.log` in `TICKERPING_LOG_DIR` (default `logs`). It keeps four numbered archives of 10 MB each, with `tickerping.1.log` the newest. Docker Compose mounts a persistent log volume at `/var/log/tickerping`. The `/errors` command reads event headers from the end of these files and survives restarts. Match the `correlationId` to find the full stack trace. Exception messages are omitted.
 
 ## Health endpoint
+
+For a native installation, set `HTTP_BIND_HOST=127.0.0.1` to keep the endpoint local. Docker Compose publishes the port on loopback by default.
 
 `GET /health` returns JSON. For a short plain-text response, run `curl -H "Accept: text/plain" http://localhost:8080/health`.
 
@@ -103,5 +105,6 @@ Logback writes WARN and ERROR events to the Docker console. Use `docker compose 
 
 - **Time and delivery.** HTTP timestamps use UTC. `lastDataPollAt` records when the last poll with new prices finished. A trading break alone does not lower the status. `queue.pending` includes retries, and `queue.rejected` counts retained failures. A successful delivery cycle can mean the queue was empty.
 - **Resources.** Memory values are in bytes. `processResidentBytes` reports Linux resident memory. `heapUsedBytes` and `heapMaxBytes` describe the JVM heap. The `environment*` fields reflect the resources visible to the JVM, including container limits it detects. CPU percentages cover a recent interval and may be zero on the first sample. Unavailable metrics return `null`.
+- **Linux host metrics.** Every five seconds the service samples the Linux system visible through `/proc`, which can include other containers. RAM usage is total minus available memory. SWAP usage is total minus free swap. `swapInBytesPerSecond`, `swapOutBytesPerSecond`, and `ioWaitPercent` use the last two samples and are null during warm-up. Telegram uses decimal MB and KB/s.
 - **Database storage.** `database.storage` reports the database size, the size of the `prices` table and its indexes in bytes, the exact quote count, and the UTC measurement time. The first request after one hour refreshes the snapshot. Database health and check latency are measured on every request.
-- **Database connections.** HikariCP maintains two idle connections and allows up to eight connections per application instance. The connection acquisition timeout is three seconds.
+- **Database connections.** HikariCP maintains two idle connections and allows up to eight connections per application instance. The connection acquisition timeout is 10 seconds.

@@ -6,9 +6,11 @@ import java.net.InetSocketAddress
 fun main() {
     Thread.setDefaultUncaughtExceptionHandler { _, error -> log.error("Необработанная ошибка", error) }
     initialize()
+    LinuxMetrics.start()
     startTelegram()
     if (!System.getenv("TELEGRAM_TOKEN").isNullOrBlank()) startMonitor()
-    val server = HttpServer.create(InetSocketAddress(8080), 0)
+    val bindHost = System.getenv("HTTP_BIND_HOST") ?: "0.0.0.0"
+    val server = HttpServer.create(InetSocketAddress(bindHost, 8080), 0)
     server.createContext("/health") { exchange ->
         val report = healthReport()
         val healthy = report["status"] != HealthState.DOWN

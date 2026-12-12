@@ -22,6 +22,25 @@ private fun memoryShare(part: Any?, total: Any?): String {
     return "$amounts (${percentage.percent()})"
 }
 
+private fun Any?.rate(): String = when {
+    this !is Number -> "нет данных"
+    toLong() == 0L -> "0 КБ/с"
+    toLong() < 1000 -> "$this Б/с"
+    else -> "%.1f КБ/с".format(Locale.ROOT, toDouble() / 1000).replace('.', ',')
+}
+
+internal fun formatLinuxMetrics(stats: Map<*, *>): String = buildString {
+    fun usage(name: String): String {
+        val total = stats["${name}TotalBytes"] as? Number ?: return "нет данных"
+        if (total.toLong() == 0L) return "отключён"
+        return memoryShare(stats["${name}UsedBytes"] as? Number ?: return "нет данных", total)
+    }
+    appendLine("RAM · ${usage("ram")}")
+    appendLine("SWAP · ${usage("swap")}")
+    appendLine("Swap In · ${stats["swapInBytesPerSecond"].rate()} · Swap Out · ${stats["swapOutBytesPerSecond"].rate()}")
+    append("I/O Wait · ${stats["ioWaitPercent"].percent()}")
+}
+
 internal fun formatHealth(report: Map<String, Any?>): String = buildString {
     val uptime = Duration.ofSeconds(report["uptimeSeconds"] as Long)
     appendLine("TickerPing · ${report["status"]}")
@@ -66,6 +85,7 @@ internal fun formatHealth(report: Map<String, Any?>): String = buildString {
     val stats = report["resources"] as Map<*, *>
     appendLine()
     appendLine("CPU · приложение ${stats["processCpuPercent"].percent()}, окружение ${stats["environmentCpuPercent"].percent()}")
+    appendLine(formatLinuxMetrics(stats))
     appendLine("Память процесса · ${stats["processResidentBytes"].memory()}")
     appendLine("Куча JVM · ${memoryShare(stats["heapUsedBytes"], stats["heapMaxBytes"])}")
     appendLine("Свободно памяти в окружении · ${memoryShare(stats["environmentFreeBytes"], stats["environmentMemoryBytes"])}")

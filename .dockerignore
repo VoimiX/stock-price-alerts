@@ -3,3 +3,4 @@
 build
 .env
 bot-token.env
+logs/

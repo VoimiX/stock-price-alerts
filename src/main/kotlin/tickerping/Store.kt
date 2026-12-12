@@ -18,7 +18,7 @@ private val pool by lazy {
         addDataSourceProperty("ApplicationName", poolName)
         maximumPoolSize = 8
         minimumIdle = 2
-        connectionTimeout = 3000
+        connectionTimeout = 10_000
         validationTimeout = 1000
         initializationFailTimeout = -1
     }

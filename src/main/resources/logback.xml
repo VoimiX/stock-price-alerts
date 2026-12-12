@@ -5,6 +5,24 @@
             <layout class="tickerping.SafeLogLayout"/>
         </encoder>
     </appender>
+    <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${TICKERPING_LOG_DIR:-logs}/tickerping.log</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.FixedWindowRollingPolicy">
+            <fileNamePattern>${TICKERPING_LOG_DIR:-logs}/tickerping.%i.log</fileNamePattern>
+            <minIndex>1</minIndex>
+            <maxIndex>4</maxIndex>
+        </rollingPolicy>
+        <triggeringPolicy class="ch.qos.logback.core.rolling.SizeBasedTriggeringPolicy">
+            <maxFileSize>10MB</maxFileSize>
+        </triggeringPolicy>
+        <encoder class="ch.qos.logback.core.encoder.LayoutWrappingEncoder">
+            <charset>UTF-8</charset>
+            <layout class="tickerping.SafeLogLayout"/>
+        </encoder>
+    </appender>
+    <logger name="tickerping" level="WARN">
+        <appender-ref ref="FILE"/>
+    </logger>
     <root level="WARN">
         <appender-ref ref="CONSOLE"/>
     </root>

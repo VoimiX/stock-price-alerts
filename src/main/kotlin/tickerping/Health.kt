@@ -47,7 +47,7 @@ private fun resources(): Map<String, Any?> {
         "heapUsedBytes" to heap.used,
         "heapMaxBytes" to heap.max.takeIf { it > 0 },
         "threads" to ManagementFactory.getThreadMXBean().threadCount
-    )
+    ) + LinuxMetrics.snapshot()
 }
 
 internal fun healthReport(): Map<String, Any?> {
