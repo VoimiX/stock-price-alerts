@@ -3,14 +3,16 @@ package tickerping
 internal const val defaultDailyThreshold = "2"
 private val welcome by lazy {
     val market = if (Market.enabled == setOf(Market.MOEX)) "акциями Московской биржи" else "акциями"
-    """Привет! Я TickerPing. Помогаю следить за $market.
+    """Привет! Я TickerPing 🤑
+Помогаю следить за $market.
 
 📈 Кто вырос и кто упал за сутки? Посмотри /top.
 За неделю — /top_week, за месяц — /top_month.
 
-В /list найдёшь акции, за которыми я слежу, а в /status — время обновления котировок.
+🎰 Какие акции я отслеживаю? Открой /list.
+В /status можно проверить, когда обновились котировки.
 
-Есть вопрос или идея? Напиши через /feedback. Ответ придёт сюда.
+💬 Есть вопрос или идея? Напиши через /feedback. Ответ придёт сюда.
 
 /help — все доступные команды"""
 }
