@@ -1,0 +1,22 @@
+[Unit]
+Description=TickerPing Telegram gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=tickerping-gateway
+StateDirectoryMode=0700
+EnvironmentFile=/etc/tickerping/gateway.env
+ExecStart=/usr/bin/python3 -I -B /opt/tickerping/gateway/gateway.py
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

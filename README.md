@@ -34,6 +34,18 @@ MOEX is enabled by default. To enable both markets, set `ENABLED_MARKETS=MOEX,US
 
 TickerPing uses the `tp` schema. On upgrade, stop older instances before starting this version. The startup transaction moves existing TickerPing tables from `public` to `tp` with their indexes and owned sequences. The database role needs permission to create the schema and must own the tables. For manual queries use `tp.prices` or set the search path to `tp`.
 
+## Optional Telegram gateway on a single Linux host
+
+The default JVM process polls Telegram directly. In gateway mode an independent [Python service](gateway/gateway.py) owns long polling and posts updates to the local JVM. The gateway needs Python 3.10+ and the standard library. It has no database credentials. A successful HTTP 204 confirms processing, including queuing any reply. Delivery still uses the normal dispatcher. Empty polls send heartbeats to the Telegram worker in /health.
+
+1. Copy gateway/gateway.py to /opt/tickerping/gateway/gateway.py and gateway/tickerping-gateway.service to /etc/systemd/system/. Keep the script readable by the dynamic service user. Run systemctl daemon-reload.
+2. Generate a random shared secret (32 bytes encoded as 64 hex digits). Set TELEGRAM_GATEWAY_SECRET and HTTP_BIND_HOST=127.0.0.1 in the JVM service environment. Put only TELEGRAM_TOKEN and the same TELEGRAM_GATEWAY_SECRET in /etc/tickerping/gateway.env, owned by root with mode 0600. Keep environment files out of Git.
+3. Restart the updated JVM service first to disable its getUpdates loop. Then run systemctl enable --now tickerping-gateway. Check both services and /health. To revert, stop and disable the gateway before removing TELEGRAM_GATEWAY_SECRET and restarting the JVM.
+
+The JVM checks a four-second deadline before committing. The gateway uses a six-second socket timeout and a two-second cooldown after failures. On failure it replies directly to private text messages or buttons. An acknowledged fallback advances a local offset in /var/lib/tickerping-gateway, so the command is not scheduled for later execution. Membership events during outages may be missed. If a commit succeeds but its acknowledgement is lost, the user may get both a reply and an outage notice. The gateway cannot guarantee delivery during host, network or Telegram outages, or detect a crash after a successful acknowledgement.
+
+Run gateway tests with python3 -B -m unittest discover -s gateway.
+
 ## Telegram commands
 
 | Command | Action |

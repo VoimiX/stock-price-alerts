@@ -7,7 +7,7 @@ import tickerping.ranking.TopPeriod
 
 internal const val defaultDailyThreshold = "2"
 internal class DatabaseConfig(val url: String, val password: String?)
-internal class TelegramConfig(val token: String, val adminId: Long)
+internal class TelegramConfig(val token: String, val adminId: Long, val gatewaySecret: String? = null)
 internal class MonitoringConfig(
     val markets: Set<Market>,
     val retentionDays: Int,
@@ -30,10 +30,17 @@ internal class AppConfig(
                 .map { Market.valueOf(it.trim().uppercase()) }.toSet()
             val token = env["TELEGRAM_TOKEN"].orEmpty()
             val chat = env["TELEGRAM_CHAT_ID"].orEmpty()
+            val gatewaySecret = env["TELEGRAM_GATEWAY_SECRET"]?.takeIf { it.isNotBlank() }
+            val bind = env["HTTP_BIND_HOST"] ?: "0.0.0.0"
+            if (gatewaySecret != null) {
+                require(bind == "127.0.0.1" && token.isNotBlank() && gatewaySecret.matches(Regex("[a-fA-F0-9]{64}"))) {
+                    "Gateway requires HTTP_BIND_HOST=127.0.0.1, a Telegram bot and a 64-digit hex secret"
+                }
+            }
             val telegram = if (token.isBlank() && chat.isBlank()) null else {
                 val id = chat.toLongOrNull()
                 require(token.isNotBlank() && id != null && id > 0) { "Задайте TELEGRAM_TOKEN и TELEGRAM_CHAT_ID" }
-                TelegramConfig(token, id)
+                TelegramConfig(token, id, gatewaySecret)
             }
             val key = env["ALPACA_KEY"].orEmpty()
             val secret = env["ALPACA_SECRET"].orEmpty()
@@ -42,7 +49,6 @@ internal class AppConfig(
             }
             val url = env["JDBC_URL"] ?: "jdbc:postgresql://db:5432/tickerping?connectTimeout=3&socketTimeout=15"
             require(url.startsWith("jdbc:postgresql:")) { "Invalid JDBC_URL" }
-            val bind = env["HTTP_BIND_HOST"] ?: "0.0.0.0"
             require(bind.isNotBlank()) { "Invalid HTTP_BIND_HOST" }
             return AppConfig(
                 DatabaseConfig(url, env["POSTGRES_PASSWORD"]), telegram,

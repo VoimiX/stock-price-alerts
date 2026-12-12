@@ -12,12 +12,23 @@ import tickerping.scheduler.jobs
 
 private const val MAX_ATTEMPTS = 3
 
-internal fun processUpdate(update: JsonNode, handle: Connection.() -> Unit) {
+internal fun processUpdate(
+    update: JsonNode,
+    deadlineMs: Long? = null,
+    handle: Connection.() -> Unit
+): Boolean {
+    fun checkDeadline() {
+        if (deadlineMs != null && System.currentTimeMillis() >= deadlineMs) throw java.sql.SQLTimeoutException()
+    }
     val id = update.required("update_id").longValue()
-    transaction {
+    return transaction {
+        checkDeadline()
+        if (deadlineMs != null) createStatement().use { it.execute("set local statement_timeout = '3s'") }
+        var accepted = true
         val cursor = rows("select next_id from bot_cursor where id=1 for update") { it.getLong(1) }.singleOrNull()
-        if (cursor != null && id < cursor) return@transaction
+        if (cursor != null && id < cursor) return@transaction true
         for (attempt in 1..MAX_ATTEMPTS) {
+            checkDeadline()
             val point = setSavepoint()
             try {
                 handle()
@@ -32,9 +43,12 @@ internal fun processUpdate(update: JsonNode, handle: Connection.() -> Unit) {
                 change("""insert into failed_updates(update_id, payload, attempts, error_type)
                     values (?, ?, ?, ?) on conflict(update_id) do nothing""",
                     id, update.toString(), attempt, e.javaClass.simpleName)
+                accepted = false
                 log.error("Не удалось обработать обновление Telegram $id", e)
             }
         }
         change("insert into bot_cursor values(1,?) on conflict(id) do update set next_id=excluded.next_id", id + 1)
+        checkDeadline()
+        accepted
     }
 }

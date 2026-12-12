@@ -14,6 +14,7 @@ class ServiceLifecycleTest : PostgresTest() {
             "tickerping.MainKt"
         ).inheritIO()
         builder.environment().apply {
+            remove("TELEGRAM_GATEWAY_SECRET")
             remove("TELEGRAM_TOKEN")
             remove("TELEGRAM_CHAT_ID")
             put("HTTP_BIND_HOST", "127.0.0.1")

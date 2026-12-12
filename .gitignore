@@ -4,3 +4,5 @@ build/
 .env
 bot-token.env
 logs/
+gateway/__pycache__/
+gateway.env

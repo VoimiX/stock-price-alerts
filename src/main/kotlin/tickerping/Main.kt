@@ -15,6 +15,7 @@ import tickerping.persistence.initialize
 import tickerping.persistence.startPriceCleanup
 import tickerping.scheduler.jobs
 import tickerping.telegram.startTelegram
+import tickerping.telegram.registerGateway
 
 fun main() {
     Thread.setDefaultUncaughtExceptionHandler { _, error -> log.error("Необработанная ошибка", error) }
@@ -51,6 +52,7 @@ fun main() {
         startDatabaseMetrics()
         LinuxMetrics.start()
         config.telegram?.let {
+            registerGateway(server, it)
             startTelegram(it)
             startMonitor()
         }

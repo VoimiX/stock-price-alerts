@@ -1,5 +1,6 @@
 package tickerping.telegram
 
+import com.fasterxml.jackson.databind.JsonNode
 import tickerping.config.TelegramConfig
 import tickerping.http.ApiFailure
 import tickerping.http.request
@@ -27,6 +28,15 @@ internal fun java.sql.Connection.handleMessage(message: com.fasterxml.jackson.da
     }
 }
 
+internal fun routeUpdate(update: JsonNode, adminId: Long, deadlineMs: Long? = null) =
+    processUpdate(update, deadlineMs) {
+        when {
+            update.has("callback_query") -> handleFeedbackButton(update.path("callback_query"), adminId)
+            update.has("my_chat_member") -> recordMembership(update.path("my_chat_member"))
+            else -> handleMessage(update.path("message"), adminId)
+        }
+    }
+
 internal fun startTelegram(config: TelegramConfig) {
     val adminId = config.adminId
     val chat = adminId.toString()
@@ -44,7 +54,7 @@ internal fun startTelegram(config: TelegramConfig) {
             }
         }
     }
-    loop("telegram", 200) {
+    if (config.gatewaySecret == null) loop("telegram", 200) {
         val offset = transaction { rows("select next_id from bot_cursor where id=1") { it.getLong(1) }.firstOrNull() ?: 0L }
         val updates = jobs.poll {
             request(api + "getUpdates", body = mapOf("offset" to offset, "timeout" to 25,
@@ -53,11 +63,7 @@ internal fun startTelegram(config: TelegramConfig) {
         for (update in updates.required("result")) {
             if (jobs.stopping) break
             val callback = update.get("callback_query")
-            processUpdate(update) {
-                if (callback != null) handleFeedbackButton(callback, adminId)
-                else if (update.has("my_chat_member")) recordMembership(update.path("my_chat_member"))
-                else handleMessage(update.path("message"), adminId)
-            }
+            routeUpdate(update, adminId)
             if (callback != null) try {
                 request(api+"answerCallbackQuery", body=mapOf("callback_query_id" to callback.path("id").asText()))
             } catch (e: java.io.IOException) {
