@@ -36,7 +36,7 @@ TickerPing uses the `tp` schema. On upgrade, stop older instances before startin
 
 ## Optional Telegram gateway on a single Linux host
 
-The default JVM process polls Telegram directly. In gateway mode an independent [Python service](gateway/gateway.py) owns long polling and posts updates to the local JVM. The gateway needs Python 3.10+ and the standard library. It has no database credentials. A successful HTTP 204 confirms processing, including queuing any reply. Delivery still uses the normal dispatcher. Empty polls send heartbeats to the Telegram worker in /health.
+The default JVM process polls Telegram directly. In gateway mode an independent [Python service](gateway/gateway.py) owns long polling and posts updates to the local JVM. The gateway needs Python 3.10+ and the standard library. It has no database credentials. A successful HTTP 204 confirms processing, including queuing any reply. Delivery still uses the normal dispatcher. After idle polls and during recovery the gateway sends one loopback GET /ready with its bearer token. This refreshes Telegram activity. The JVM returns 204 only when PostgreSQL and the dispatcher are ready and shutdown has not started. Otherwise it returns 503 for authenticated probes. The detailed /health report remains available for diagnostics.
 
 Upgrade the JVM before enabling the parallel gateway. Older JVM versions use a single cursor and can skip out-of-order requests. The gateway forwards up to four requests concurrently and keeps a window of 20 Telegram updates including running and completed requests awaiting confirmation. Excess updates remain in Telegram. Messages, callbacks and membership events from one sender are processed in order. Other senders may finish earlier. The local offset file also tracks completed IDs beyond a gap. The JVM stores gateway update IDs in tp.gateway_receipts in the reply transaction and cleans up entries older than two days daily.
 
@@ -52,7 +52,7 @@ The first failed probe or request starts an incident. Empty polls and admin repo
 
 ### Backend circuit breaker
 
-The first two failed calls still allow the next user through. Three consecutive failed forwards or health checks open the circuit. While open, private requests get the fallback immediately. They do not extend the pause. The polling loop schedules one control request after 5 seconds, then waits 10, 20 and finally 30 seconds between failed probes. A successful authenticated heartbeat plus healthy PostgreSQL and dispatcher checks reset the breaker. A market outage alone does not block commands.
+The first two failed calls still allow the next user through. Three consecutive failed forwards or health checks open the circuit. While open, private requests get the fallback immediately. They do not extend the pause. The polling loop schedules one control request after 5 seconds, then waits 10, 20 and finally 30 seconds between failed probes. Only a 204 response from /ready resets an open breaker. A market outage alone does not block commands.
 
 Telegram long polling wakes for probes even without incoming messages. Timings are approximate because the same thread handles Telegram requests. The in-memory breaker resets on restart. The local /incidents command and rate limiter stay available throughout.
 

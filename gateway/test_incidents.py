@@ -32,8 +32,7 @@ class HistoryTests(unittest.TestCase):
     def start(self):
         self.h = Incidents(self.offset.with_name("test.db"), "secret", lambda: self.now)
         self.addCleanup(self.h.db.close)
-        self.bot = Gateway(self.telegram, lambda _: self.ready, self.offset, self.h, 77,
-                           lambda: self.error)
+        self.bot = Gateway(self.telegram, lambda _: self.error or self.ready, self.offset, self.h, 77)
 
     def telegram(self, method, data):
         if method == "getUpdates":
@@ -44,7 +43,7 @@ class HistoryTests(unittest.TestCase):
         self.bot.poll()
         self.assertIn("Запросов: 0", self.h.report())
         self.ready = True
-        self.error = "PostgreSQL"
+        self.error = "HTTP 503"
         self.bot.poll()
         self.assertEqual(self.h.current(), 1)
         self.error = None

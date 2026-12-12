@@ -48,12 +48,16 @@ def api(token, method, data):
 
 def forward(secret, update, port=8080, failed=None):
     # No proxies or redirects. Keep two seconds between the transaction deadline and network timeout.
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=6)
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3 if update is None else 6)
     try:
-        body = b"" if update is None else json.dumps(update, ensure_ascii=False).encode()
-        headers = {"Authorization": f"Bearer {secret}", "Content-Type": "application/json",
-                   "X-Deadline-Ms": str(int(time.time() * 1000) + 4000)}
-        conn.request("POST", "/internal/telegram", body, headers)
+        headers = {"Authorization": f"Bearer {secret}"}
+        if update is None:
+            conn.request("GET", "/ready", headers=headers)
+        else:
+            body = json.dumps(update, ensure_ascii=False).encode()
+            headers["Content-Type"] = "application/json"
+            headers["X-Deadline-Ms"] = str(int(time.time() * 1000) + 4000)
+            conn.request("POST", "/internal/telegram", body, headers)
         response = conn.getresponse()
         if response.status != 204:
             if failed:
@@ -68,25 +72,6 @@ def forward(secret, update, port=8080, failed=None):
         else:
             logging.warning("Backend unavailable: %s", type(error).__name__)
         return False
-    finally:
-        conn.close()
-
-
-def ready(port=8080):
-    # The empty POST confirms the JVM is alive. It does not check the database.
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
-    try:
-        conn.request("GET", "/health")
-        response = conn.getresponse()
-        health = json.loads(response.read())
-        # A market outage alone does not prevent bot replies.
-        if health["database"]["status"] != "UP":
-            return "PostgreSQL"
-        if health["workers"]["delivery"]["status"] != "UP":
-            return "Dispatcher"
-        return None
-    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as error:
-        return type(error).__name__
     finally:
         conn.close()
 
@@ -117,7 +102,7 @@ def fallback(update):
 
 
 class Gateway:
-    def __init__(self, telegram, backend, checkpoint, history=None, admin=None, probe=ready, limiter=None,
+    def __init__(self, telegram, backend, checkpoint, history=None, admin=None, limiter=None,
                  circuit=None):
         self.telegram = telegram
         self.backend = backend
@@ -135,7 +120,6 @@ class Gateway:
         self.circuit = circuit or CircuitBreaker()
         self.history = history
         self.admin = admin
-        self.probe = probe
         self.report_at = 0
         self.limiter = limiter or TokenBuckets()
 
@@ -201,12 +185,9 @@ class Gateway:
         if self.circuit.open and not self.circuit.due:
             return
         recovering = self.circuit.failures or (self.history and self.history.current())
-        reason = None
-        if self.backend(None) is not True:
-            reason = "JVM"
-        elif recovering:
-            reason = self.probe()
-        if reason is not None:
+        outcome = self.backend(None)
+        if outcome is not True:
+            reason = outcome if isinstance(outcome, str) else "JVM"
             self.circuit.failure()
             if self.history:
                 self.history.failure(reason)

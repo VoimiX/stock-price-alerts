@@ -15,11 +15,10 @@ class CircuitTests(unittest.TestCase):
         self.now = 0
         self.circuit = CircuitBreaker(lambda: self.now)
         self.backend = Mock(return_value=False)
-        self.probe = Mock(return_value=None)
         self.batch = []
         self.sent = []
         self.bot = Gateway(self.telegram, self.backend, Path(tmp.name) / "offset",
-                           admin=77, probe=self.probe, circuit=self.circuit)
+                           admin=77, circuit=self.circuit)
 
     def telegram(self, method, data):
         if method == "getUpdates":
@@ -40,6 +39,18 @@ class CircuitTests(unittest.TestCase):
         self.assertEqual(self.backend.call_count, 2)
         self.assertEqual([x["chat_id"] for x in self.sent], [21])
         self.assertEqual(self.circuit.failures, 0)
+
+    @patch("gateway.http.client.HTTPConnection")
+    def test_single_authenticated_probe_without_health_json(self, connection):
+        http = connection.return_value
+        self.backend.side_effect = lambda update: forward("test", update, failed=Mock())
+        for status in (503, 403, 200, 204):
+            http.reset_mock()
+            http.getresponse.return_value.status = status
+            self.bot.poll()
+            http.request.assert_called_once_with("GET", "/ready", headers={"Authorization": "Bearer test"})
+            http.getresponse.return_value.read.assert_not_called()
+            self.assertEqual(self.circuit.failures == 0, status == 204)
 
     def test_only_consecutive_failures_count(self):
         self.backend.side_effect = [False, False, True, False, False]
@@ -65,7 +76,7 @@ class CircuitTests(unittest.TestCase):
             self.backend.assert_called_once_with(None)
             self.backend.reset_mock()
         self.backend.return_value = True
-        self.probe.side_effect = ["PostgreSQL", "Dispatcher", None]
+        self.backend.side_effect = ["HTTP 503", "HTTP 503", True, True]
         for deadline in (95, 125):
             self.bot.poll()
             self.assertEqual(self.now, deadline)

@@ -8,6 +8,7 @@ import java.sql.SQLTimeoutException
 import kotlin.test.*
 import tickerping.config.AppConfig
 import tickerping.config.TelegramConfig
+import tickerping.health.WorkerPulse
 import tickerping.health.workers
 import tickerping.http.json
 import tickerping.persistence.change
@@ -18,6 +19,46 @@ import tickerping.telegram.registerGateway
 
 class GatewayTest : PostgresTest() {
     private val secret = "a".repeat(64)
+
+    @Test
+    fun readinessRequiresAuthenticationDatabaseAndDispatcher() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val previous = workers.remove("delivery")
+        val databaseUp = java.util.concurrent.atomic.AtomicBoolean(true)
+        registerGateway(server, TelegramConfig("test", 7, secret)) {
+            databaseUp.get() && tickerping.persistence.connection().use { it.isValid(1) }
+        }
+        server.start()
+        try {
+            fun probe(key: String = secret, path: String = "/ready", method: String = "GET"): Int {
+                val url = URI.create("http://127.0.0.1:${server.address.port}$path").toURL()
+                val conn = url.openConnection() as HttpURLConnection
+                conn.requestMethod = method
+                conn.readTimeout = 5000
+                conn.setRequestProperty("Authorization", "Bearer $key")
+                return try { conn.responseCode } finally { conn.disconnect() }
+            }
+            assertEquals(403, probe("wrong"))
+            assertEquals(405, probe(method = "POST"))
+            assertEquals(404, probe(path = "/ready/other"))
+            assertNull(workers["telegram"]?.lastSuccess)
+            assertEquals(503, probe())
+            val now = java.time.Instant.now().epochSecond
+            workers["delivery"] = WorkerPulse(now, 90)
+            assertEquals(503, probe())
+            workers["delivery"] = WorkerPulse(now, 90, now)
+            databaseUp.set(false)
+            assertEquals(503, probe())
+            databaseUp.set(true)
+            assertEquals(204, probe())
+            assertNotNull(workers["telegram"]?.lastSuccess)
+            assertTrue(messages().isEmpty())
+        } finally {
+            server.stop(0)
+            workers.remove("telegram")
+            if (previous == null) workers.remove("delivery") else workers["delivery"] = previous
+        }
+    }
 
     @Test
     fun rejectsExternalBinding() {
