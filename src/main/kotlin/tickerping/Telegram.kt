@@ -7,6 +7,7 @@ private const val publicHelp = """TickerPing · Мониторинг акций
 /top — лидеры роста и падения за 24 часа
 /top_week — за 7 дней
 /top_month — за 30 дней
+/feedback — написать отзыв
 /help — список команд"""
 
 private const val help = """/watch US:NVDA — ±$defaultDailyThreshold% за 24 часа
@@ -15,6 +16,9 @@ private const val help = """/watch US:NVDA — ±$defaultDailyThreshold% за 24
 /status
 /health — состояние сервиса, CPU, память и кэш
 /errors — последние 10 предупреждений и ошибок
+/feedback — написать отзыв
+/inbox — неотвеченные обращения
+/reply 42 — открыть обращение и ответить
 /top — лидеры роста и падения за 24 часа
 /top_week — за 7 дней
 /top_month — за 30 дней
@@ -94,8 +98,9 @@ internal fun java.sql.Connection.handleMessage(message: com.fasterxml.jackson.da
     val id = chat.path("id").asLong()
     if (chat.path("type").asText() != "private" || id <= 0 || message.path("from").path("id").asLong() != id) return
     val text = message.path("text").textValue()?.trim() ?: return
-    if (!text.startsWith("/")) return
-    val reply = command(text, isAdmin = id == adminId)
+    if (text.isEmpty()) return
+    val reply = feedbackCommand(id, adminId, text)
+        ?: if (text.startsWith("/")) command(text, isAdmin = id == adminId) else return
     reply.chunked(4000).forEach {
         change("insert into messages(body, chat_id) values (?, ?)", it, id)
     }

@@ -2,7 +2,7 @@
 
 TickerPing is a personal Telegram bot that tracks stock prices and sends alerts when prices move beyond your thresholds. It runs on Kotlin/JVM and PostgreSQL. It uses one-minute closing prices from the Moscow Exchange (MOEX, TQBR board) and delayed Alpaca SIP data for US stocks on Nasdaq and NYSE.
 
-Anyone can use `/start`, `/help`, `/list`, `/status`, `/top`, `/top_week` and `/top_month` in a private chat. The watchlist and thresholds are public. Set `TELEGRAM_CHAT_ID` to the positive ID of your private admin chat. Only this account can use `/watch`, `/remove`, `/health` and `/errors` and receive automatic alerts. Group messages are ignored. The bot replies in Russian.
+Anyone can use `/feedback`, `/start`, `/help`, `/list`, `/status`, `/top`, `/top_week` and `/top_month` in a private chat. The watchlist and thresholds are public. Set `TELEGRAM_CHAT_ID` to the positive ID of your private admin chat. Only this account can use `/inbox`, `/reply`, `/watch`, `/remove`, `/health` and `/errors` and receive automatic alerts. Group messages are ignored. The bot replies in Russian.
 
 ## Quick start
 
@@ -42,6 +42,12 @@ MOEX is enabled by default. To enable both markets, set `ENABLED_MARKETS=MOEX,US
 | `/status` | Show uptime, the latest poll for each market, updates, errors, and stale quotes. Quote age includes trading breaks. |
 | `/errors` | Show the last ten warnings and errors across current and rotated logs, newest first, in Moscow time. |
 | `/health` | Check market workers, Telegram, the delivery queue, PostgreSQL, JVM resources, and cache statistics. |
+
+### Feedback
+
+Send `/feedback Your message` or select `/feedback` and send one text message within 15 minutes. Use `/cancel` to stop. Another command also cancels the prompt. The limit is 3,500 UTF-16 code units.
+
+The admin receives a numbered notification. Use `/inbox` or `/inbox 2` to list pending requests, then `/reply 42` to read and answer one, or `/reply 42 Your response` to reply directly. The bot routes replies to the original chat. Telegram acceptance closes the request and deletes the inbox record. Failed deliveries remain open.
 
 ### Top movers
 

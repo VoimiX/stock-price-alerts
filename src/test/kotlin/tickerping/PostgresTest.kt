@@ -14,7 +14,7 @@ abstract class PostgresTest {
         assumeTrue("Run with compose.test.yaml", System.getenv("JDBC_URL") == TEST_URL)
         initialize()
         transaction {
-            change("truncate messages, message_delivery, prices, stocks, watches, muted, quote_polls, recovery")
+            change("truncate feedback, feedback_drafts, messages, message_delivery, prices, stocks, watches, muted, quote_polls, recovery")
         }
     }
 

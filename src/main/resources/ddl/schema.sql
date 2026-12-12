@@ -73,3 +73,17 @@ create table if not exists market_outages (
     started bigint not null,
     notified boolean not null default false
 );
+
+create table if not exists feedback (
+    id bigserial primary key,
+    chat_id bigint not null,
+    body text not null,
+    created_at timestamptz not null default now(),
+    reply_message_id bigint unique references messages(id) on delete set null
+);
+
+create table if not exists feedback_drafts (
+    chat_id bigint primary key,
+    ticket_id bigint,
+    expires_at timestamptz not null
+);

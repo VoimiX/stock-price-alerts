@@ -48,10 +48,14 @@ internal fun deliverNext(send: (OutgoingMessage) -> Unit) {
             change("""update message_delivery set last_error=?,
                 next_attempt_at=case when ? then null else now() + ? * interval '1 second' end
                 where message_id=? and attempts=?""", reason, permanent, delay, message.id, message.attempts)
+            if (permanent) finishAnswer(message.id, delivered = false)
         }
         val detail = "Telegram · сообщение ${message.id} · попытка ${message.attempts} · $reason"
         if (permanent) log.error("$detail · отклонено", e) else log.warn("$detail · повтор через $delay с", e)
         return
     }
-    transaction { change("delete from messages where id=?", message.id) }
+    transaction {
+        finishAnswer(message.id, delivered = true)
+        change("delete from messages where id=?", message.id)
+    }
 }
