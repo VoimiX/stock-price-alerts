@@ -1,6 +1,8 @@
 package tickerping
 
 import kotlin.test.*
+import tickerping.health.LinuxSample
+import tickerping.telegram.formatLinuxMetrics
 
 class LinuxMetricsTest {
     private val before = LinuxSample(0L, emptyMap(), mapOf("pswpin" to 10L, "pswpout" to 20L),

@@ -1,6 +1,12 @@
 package tickerping
 
 import kotlin.test.*
+import tickerping.persistence.change
+import tickerping.persistence.connection
+import tickerping.persistence.initializeSchema
+import tickerping.persistence.rows
+import tickerping.persistence.save
+import tickerping.persistence.stockId
 
 class SchemaTest : PostgresTest() {
     @Test

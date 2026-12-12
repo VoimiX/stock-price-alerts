@@ -2,15 +2,25 @@ package tickerping
 
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
+import tickerping.config.appConfig
+import tickerping.health.HealthState
+import tickerping.health.LinuxMetrics
+import tickerping.health.healthReport
+import tickerping.health.startDatabaseMetrics
+import tickerping.http.json
+import tickerping.logging.log
+import tickerping.monitoring.startMonitor
+import tickerping.persistence.closeDatabase
+import tickerping.persistence.initialize
+import tickerping.persistence.startPriceCleanup
+import tickerping.scheduler.jobs
+import tickerping.telegram.startTelegram
 
 fun main() {
     Thread.setDefaultUncaughtExceptionHandler { _, error -> log.error("Необработанная ошибка", error) }
+    val config = appConfig
     initialize()
-    startPriceCleanup()
-    LinuxMetrics.start()
-    startTelegram()
-    if (!System.getenv("TELEGRAM_TOKEN").isNullOrBlank()) startMonitor()
-    val bindHost = System.getenv("HTTP_BIND_HOST") ?: "0.0.0.0"
+    val bindHost = config.bindHost
     val server = HttpServer.create(InetSocketAddress(bindHost, 8080), 0)
     server.createContext("/health") { exchange ->
         val report = healthReport()
@@ -27,5 +37,27 @@ fun main() {
         exchange.sendResponseHeaders(if (healthy) 200 else 503, body.size.toLong())
         exchange.responseBody.use { it.write(body) }
     }
-    server.start()
+    Runtime.getRuntime().addShutdownHook(Thread({
+        jobs.requestStop()
+        try {
+            server.stop(2)
+            jobs.awaitStop(config.shutdownGrace)
+        } finally {
+            closeDatabase()
+        }
+    }, "tickerping-shutdown"))
+    try {
+        startPriceCleanup()
+        startDatabaseMetrics()
+        LinuxMetrics.start()
+        config.telegram?.let {
+            startTelegram(it)
+            startMonitor()
+        }
+        server.start()
+    } catch (error: Throwable) {
+        jobs.requestStop()
+        server.stop(0)
+        throw error
+    }
 }

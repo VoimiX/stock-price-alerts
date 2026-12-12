@@ -101,3 +101,11 @@ create table if not exists bot_users (
     commands_count bigint not null default 0,
     is_blocked boolean not null default false
 );
+
+create table if not exists failed_updates (
+    update_id bigint primary key,
+    payload text not null,
+    attempts integer not null,
+    error_type text not null,
+    failed_at timestamptz not null default now()
+);

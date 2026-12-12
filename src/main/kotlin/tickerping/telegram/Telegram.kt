@@ -1,0 +1,74 @@
+package tickerping.telegram
+
+import tickerping.config.TelegramConfig
+import tickerping.http.ApiFailure
+import tickerping.http.request
+import tickerping.logging.log
+import tickerping.notification.deliverNext
+import tickerping.persistence.change
+import tickerping.persistence.rows
+import tickerping.persistence.transaction
+import tickerping.scheduler.jobs
+import tickerping.scheduler.loop
+import tickerping.telegram.command.CommandContext
+import tickerping.telegram.command.dispatch
+import tickerping.telegram.command.menu
+
+internal fun java.sql.Connection.handleMessage(message: com.fasterxml.jackson.databind.JsonNode, adminId: Long) {
+    val chat = message.path("chat")
+    val id = chat.path("id").asLong()
+    if (chat.path("type").asText() != "private" || id <= 0 || message.path("from").path("id").asLong() != id) return
+    val text = message.path("text").textValue()?.trim() ?: return
+    if (text.isEmpty() || message.path("from").path("is_bot").asBoolean()) return
+    if (id != adminId) recordActivity(message, text)
+    val reply = dispatch(CommandContext(id, adminId, text)) ?: return
+    reply.chunked(4000).forEach {
+        change("insert into messages(body, chat_id) values (?, ?)", it, id)
+    }
+}
+
+internal fun startTelegram(config: TelegramConfig) {
+    val adminId = config.adminId
+    val chat = adminId.toString()
+    val api = "https://api.telegram.org/bot${config.token}/"
+    jobs.launch("telegram-menu") {
+        for (admin in listOf(true, false)) {
+            if (jobs.stopping) break
+            val scope = if (admin) mapOf("type" to "chat", "chat_id" to chat)
+                else mapOf("type" to "all_private_chats")
+            val items = menu(admin).map { mapOf("command" to it.name.drop(1), "description" to it.description) }
+            try {
+                request(api + "setMyCommands", body = mapOf("scope" to scope, "commands" to items))
+            } catch (e: java.io.IOException) {
+                log.warn("Не удалось обновить меню Telegram", e)
+            }
+        }
+    }
+    loop("telegram", 200) {
+        val offset = transaction { rows("select next_id from bot_cursor where id=1") { it.getLong(1) }.firstOrNull() ?: 0L }
+        val updates = jobs.poll {
+            request(api + "getUpdates", body = mapOf("offset" to offset, "timeout" to 25,
+                "allowed_updates" to listOf("message", "callback_query", "my_chat_member")))
+        }
+        for (update in updates.required("result")) {
+            if (jobs.stopping) break
+            val callback = update.get("callback_query")
+            processUpdate(update) {
+                if (callback != null) handleFeedbackButton(callback, adminId)
+                else if (update.has("my_chat_member")) recordMembership(update.path("my_chat_member"))
+                else handleMessage(update.path("message"), adminId)
+            }
+            if (callback != null) try {
+                request(api+"answerCallbackQuery", body=mapOf("callback_query_id" to callback.path("id").asText()))
+            } catch (e: java.io.IOException) {
+                log.warn("Не удалось подтвердить нажатие кнопки Telegram", e)
+            }
+        }
+    }
+    loop("delivery", 500) {
+        deliverNext { message ->
+            val response = request(api + "sendMessage", body = message.telegramPayload(chat))
+            if (!response.path("ok").asBoolean()) throw ApiFailure.from(response, 502)
+        }
+    }
+}

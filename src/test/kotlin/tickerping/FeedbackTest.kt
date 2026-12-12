@@ -1,6 +1,13 @@
 package tickerping
 
 import kotlin.test.*
+import tickerping.http.ApiFailure
+import tickerping.http.json
+import tickerping.notification.deliverNext
+import tickerping.persistence.change
+import tickerping.persistence.transaction
+import tickerping.telegram.handleFeedbackButton
+import tickerping.telegram.handleMessage
 
 class FeedbackTest : PostgresTest() {
     private val admin = 5000000001L

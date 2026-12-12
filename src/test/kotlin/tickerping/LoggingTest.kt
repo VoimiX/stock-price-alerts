@@ -6,6 +6,15 @@ import ch.qos.logback.classic.spi.LoggingEvent
 import java.io.IOException
 import java.nio.file.Files
 import kotlin.test.*
+import tickerping.http.ApiFailure
+import tickerping.logging.ErrorLog
+import tickerping.logging.SafeLogLayout
+import tickerping.logging.correlated
+import tickerping.logging.correlationId
+import tickerping.logging.errorLog
+import tickerping.logging.log
+import tickerping.market.Market
+import tickerping.monitoring.MarketOutage
 
 class LoggingTest {
     @Test

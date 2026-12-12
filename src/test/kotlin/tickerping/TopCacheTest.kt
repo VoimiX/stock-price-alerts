@@ -7,6 +7,9 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import tickerping.ranking.TopCache
+import tickerping.ranking.TopCacheStats
+import tickerping.ranking.TopPeriod
 
 class TopCacheTest {
     @Test

@@ -1,0 +1,5 @@
+package tickerping.market
+
+import java.math.BigDecimal
+
+data class Quote(val end: Long, val price: BigDecimal)

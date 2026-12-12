@@ -1,0 +1,111 @@
+package tickerping.telegram.command
+
+import java.sql.Connection
+import tickerping.config.defaultDailyThreshold
+import tickerping.health.healthReport
+import tickerping.logging.errorLog
+import tickerping.market.Market
+import tickerping.monitoring.quoteStatus
+import tickerping.ranking.TopPeriod
+import tickerping.ranking.topCache
+import tickerping.ranking.topMovers
+import tickerping.telegram.acceptDraft
+import tickerping.telegram.cancelDraft
+import tickerping.telegram.formatHealth
+import tickerping.telegram.replyToFeedback
+import tickerping.telegram.showInbox
+import tickerping.telegram.submitFeedback
+import tickerping.telegram.userStats
+
+private fun welcome(isAdmin: Boolean): String {
+    val market = if (Market.enabled == setOf(Market.MOEX)) "акциями Московской биржи" else "акциями"
+    val feedback = if (isAdmin) "Отзывы пользователей — /inbox. Выбрать отзыв и ответить — /reply."
+        else "Есть вопрос или идея? Напиши через /feedback. Ответ придёт сюда."
+    return """Привет! Я TickerPing 🤑
+Помогаю следить за $market.
+
+📈 Кто вырос и кто упал за сутки? Посмотри /top.
+За неделю — /top_week, за месяц — /top_month.
+
+🎰 Какие акции я отслеживаю? Открой /list.
+В /status можно проверить, когда обновились котировки.
+
+💬 $feedback
+
+/help — все доступные команды"""
+}
+
+internal enum class Access { PUBLIC, ADMIN, USER }
+
+internal class CommandContext(
+    val chat: Long,
+    val admin: Long,
+    val text: String
+) {
+    val isAdmin = chat == admin
+    val name = text.takeWhile { !it.isWhitespace() }
+    val args = text.drop(name.length).trim()
+}
+
+internal class BotCommand(
+    val name: String,
+    val description: String,
+    val access: Access = Access.PUBLIC,
+    val execute: Connection.(CommandContext) -> String?
+) {
+    fun allowed(admin: Boolean) = when (access) {
+        Access.PUBLIC -> true
+        Access.ADMIN -> admin
+        Access.USER -> !admin
+    }
+}
+
+private val commands = buildList {
+    for (period in TopPeriod.entries) {
+        add(BotCommand(period.command, "Топ-5 за ${period.label}") {
+            topCache.get(period) { topMovers(it) }.ifBlank { "За ${period.label} нет данных о движениях от 1%." }
+        })
+    }
+    add(BotCommand("/list", "Список акций и пороги") { watchList() })
+    add(BotCommand("/status", "Статус котировок") { quoteStatus() })
+    add(BotCommand("/feedback", "Написать отзыв", Access.USER) { submitFeedback(it.chat, it.admin, it.args) })
+    add(BotCommand("/help", "Список команд") { helpText(it.isAdmin) })
+    add(BotCommand("/start", "Начать работу") { welcome(it.isAdmin) })
+    add(BotCommand("/inbox", "Неотвеченные обращения", Access.ADMIN) {
+        showInbox(it.admin, it.args)
+        null
+    })
+    add(BotCommand("/reply", "Ответить на отзыв", Access.ADMIN) {
+        if (it.args.isEmpty()) {
+            showInbox(it.admin, "")
+            null
+        } else replyToFeedback(it.admin, it.args)
+    })
+    add(BotCommand("/user_stats", "Статистика пользователей", Access.ADMIN) { userStats() })
+    add(BotCommand("/health", "Состояние сервиса", Access.ADMIN) { formatHealth(healthReport()) })
+    add(BotCommand("/errors", "Последние 10 предупреждений и ошибок", Access.ADMIN) { errorLog.report() })
+    add(BotCommand("/watch", "Добавить правило", Access.ADMIN) { editWatch(it.text, remove = false) })
+    add(BotCommand("/remove", "Удалить правило", Access.ADMIN) { editWatch(it.text, remove = true) })
+    add(BotCommand("/cancel", "Отменить ввод") {
+        if (cancelDraft(it.chat)) "Ввод отменён." else "Нет активного ввода."
+    })
+}.associateBy { it.name }
+
+internal fun isPublicCommand(name: String) = commands[name]?.allowed(false) == true
+
+internal fun menu(admin: Boolean) = commands.values.filter { it.allowed(admin) && it.name != "/cancel" }
+
+private fun helpText(admin: Boolean): String = buildString {
+    appendLine("TickerPing · Мониторинг акций")
+    append(menu(admin).joinToString("\n") { "${it.name} — ${it.description}" })
+    if (admin) append("\n\n/watch US:NVDA — ±$defaultDailyThreshold% за 24 часа\n/watch MOEX:SBER 7d 5\n/remove US:NVDA 24h")
+}
+
+internal fun Connection.dispatch(ctx: CommandContext): String? {
+    if (!ctx.text.startsWith("/")) return acceptDraft(ctx.chat, ctx.admin, ctx.text)
+    val command = commands[ctx.name]
+    if (ctx.isAdmin && commands[ctx.name.substringBefore('@')]?.access == Access.USER) return null
+    if (ctx.name != "/cancel") cancelDraft(ctx.chat)
+    if (command == null || !command.allowed(ctx.isAdmin)) return helpText(ctx.isAdmin)
+    return command.execute(this, ctx)
+}

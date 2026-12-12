@@ -1,9 +1,18 @@
 package tickerping
 
-import org.junit.Assume.assumeTrue
+import java.time.Instant
 import kotlin.test.BeforeTest
 import kotlin.test.assertTrue
-import java.time.Instant
+import org.junit.Assume.assumeTrue
+import tickerping.market.Quote
+import tickerping.market.QuoteCursor
+import tickerping.monitoring.storePrices
+import tickerping.persistence.change
+import tickerping.persistence.initialize
+import tickerping.persistence.rows
+import tickerping.persistence.transaction
+import tickerping.telegram.command.CommandContext
+import tickerping.telegram.command.dispatch
 
 abstract class PostgresTest {
     protected val symbol = "MOEX:SBER"
@@ -14,12 +23,12 @@ abstract class PostgresTest {
         assumeTrue("Run with compose.test.yaml", System.getenv("JDBC_URL") == TEST_URL)
         initialize()
         transaction {
-            change("truncate bot_users, feedback, feedback_drafts, messages, message_delivery, prices, stocks, watches, muted, quote_polls, recovery")
+            change("truncate bot_cursor, failed_updates, bot_users, feedback, feedback_drafts, messages, message_delivery, prices, stocks, watches, muted, quote_polls, recovery")
         }
     }
 
     protected fun watch(ticker: String = symbol, threshold: String = "2") = transaction {
-        assertTrue(command("/watch $ticker 24h $threshold", isAdmin = true).startsWith("Правило сохранено"))
+        assertTrue(dispatch(CommandContext(1, 1, "/watch $ticker 24h $threshold")).orEmpty().startsWith("Правило сохранено"))
     }
 
     protected fun quote(minutes: Int, price: String) = Quote(start + minutes * 60L, price.toBigDecimal())

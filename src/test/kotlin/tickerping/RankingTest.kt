@@ -2,6 +2,9 @@ package tickerping
 
 import java.time.Instant
 import kotlin.test.*
+import tickerping.persistence.transaction
+import tickerping.ranking.TopPeriod
+import tickerping.ranking.topMovers
 
 class RankingTest : PostgresTest() {
     @Test

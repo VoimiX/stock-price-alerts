@@ -2,6 +2,13 @@ package tickerping
 
 import java.time.Instant
 import kotlin.test.*
+import tickerping.http.json
+import tickerping.persistence.initialize
+import tickerping.persistence.rows
+import tickerping.persistence.transaction
+import tickerping.telegram.handleMessage
+import tickerping.telegram.recordMembership
+import tickerping.telegram.userStats
 
 class UserStatsTest : PostgresTest() {
     private val admin = 5000000000L

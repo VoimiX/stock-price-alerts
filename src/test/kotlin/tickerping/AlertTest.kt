@@ -2,6 +2,16 @@ package tickerping
 
 import java.util.concurrent.TimeUnit
 import kotlin.test.*
+import tickerping.market.Market
+import tickerping.market.Quote
+import tickerping.market.QuoteCursor
+import tickerping.monitoring.finishRecovery
+import tickerping.monitoring.prepareRecovery
+import tickerping.monitoring.storePrices
+import tickerping.persistence.change
+import tickerping.persistence.initialize
+import tickerping.persistence.rows
+import tickerping.persistence.transaction
 
 class AlertTest : PostgresTest() {
     private fun movement(price: String, minutes: Int = 10) {

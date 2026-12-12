@@ -1,0 +1,65 @@
+package tickerping.config
+
+import java.nio.file.Path
+import java.time.Duration
+import tickerping.market.Market
+import tickerping.ranking.TopPeriod
+
+internal const val defaultDailyThreshold = "2"
+internal class DatabaseConfig(val url: String, val password: String?)
+internal class TelegramConfig(val token: String, val adminId: Long)
+internal class MonitoringConfig(
+    val markets: Set<Market>,
+    val retentionDays: Int,
+    val alpacaKey: String,
+    val alpacaSecret: String
+)
+
+internal class AppConfig(
+    val database: DatabaseConfig,
+    val telegram: TelegramConfig?,
+    val monitoring: MonitoringConfig,
+    val bindHost: String,
+    val logDir: Path,
+    val storageInterval: Duration = Duration.ofHours(1),
+    val shutdownGrace: Duration = Duration.ofSeconds(15)
+) {
+    companion object {
+        fun parse(env: Map<String, String>): AppConfig {
+            val markets = (env["ENABLED_MARKETS"] ?: "MOEX").split(',')
+                .map { Market.valueOf(it.trim().uppercase()) }.toSet()
+            val token = env["TELEGRAM_TOKEN"].orEmpty()
+            val chat = env["TELEGRAM_CHAT_ID"].orEmpty()
+            val telegram = if (token.isBlank() && chat.isBlank()) null else {
+                val id = chat.toLongOrNull()
+                require(token.isNotBlank() && id != null && id > 0) { "Задайте TELEGRAM_TOKEN и TELEGRAM_CHAT_ID" }
+                TelegramConfig(token, id)
+            }
+            val key = env["ALPACA_KEY"].orEmpty()
+            val secret = env["ALPACA_SECRET"].orEmpty()
+            require(Market.US !in markets || (key.isNotBlank() && secret.isNotBlank())) {
+                "US requires ALPACA_KEY and ALPACA_SECRET"
+            }
+            val url = env["JDBC_URL"] ?: "jdbc:postgresql://db:5432/tickerping?connectTimeout=3&socketTimeout=15"
+            require(url.startsWith("jdbc:postgresql:")) { "Invalid JDBC_URL" }
+            val bind = env["HTTP_BIND_HOST"] ?: "0.0.0.0"
+            require(bind.isNotBlank()) { "Invalid HTTP_BIND_HOST" }
+            return AppConfig(
+                DatabaseConfig(url, env["POSTGRES_PASSWORD"]), telegram,
+                MonitoringConfig(markets, priceRetentionDays(env["PRICE_RETENTION_DAYS"]), key, secret),
+                bind, Path.of(env["TICKERPING_LOG_DIR"] ?: "logs")
+            )
+        }
+    }
+}
+
+internal val appConfig by lazy { AppConfig.parse(System.getenv()) }
+
+internal fun priceRetentionDays(value: String?): Int {
+    if (value == null) return 45
+    val days = value.trim().toIntOrNull()
+    require(days != null && days >= TopPeriod.MONTH.days) {
+        "PRICE_RETENTION_DAYS must be an integer of at least ${TopPeriod.MONTH.days}"
+    }
+    return days
+}

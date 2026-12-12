@@ -2,6 +2,17 @@ package tickerping
 
 import java.time.Instant
 import kotlin.test.*
+import tickerping.config.priceRetentionDays
+import tickerping.market.Quote
+import tickerping.persistence.cleanupPrices
+import tickerping.persistence.rows
+import tickerping.persistence.save
+import tickerping.persistence.stockId
+import tickerping.persistence.transaction
+import tickerping.ranking.TopPeriod
+import tickerping.ranking.topMovers
+import tickerping.telegram.command.CommandContext
+import tickerping.telegram.command.dispatch
 
 class PriceCleanupTest : PostgresTest() {
     private val now = Instant.ofEpochSecond(start + 45L * 86400)
@@ -16,7 +27,7 @@ class PriceCleanupTest : PostgresTest() {
         val disabled = "US:NVDA"
         watch()
         watch(removed)
-        transaction { command("/remove $removed 24h", isAdmin = true) }
+        transaction { dispatch(CommandContext(1, 1, "/remove $removed 24h")).orEmpty() }
         val tickers = listOf(symbol, removed, disabled)
         for (ticker in tickers) {
             transaction {
