@@ -30,6 +30,7 @@ private const val help = """/watch US:NVDA — ±$defaultDailyThreshold% за 24
 /watch MOEX:SBER 7d 5
 /list
 /status
+/stats — статистика пользователей
 /health — состояние сервиса, CPU, память и кэш
 /errors — последние 10 предупреждений и ошибок
 /feedback — написать отзыв
@@ -79,6 +80,7 @@ internal fun java.sql.Connection.command(input: String, isAdmin: Boolean): Strin
     if (words.first() == "/list") return watchList()
     if (words.first() == "/start") return welcome
     if (!isAdmin) return publicHelp
+    if (words.first() == "/stats") return userStats()
     if (words.first() == "/errors") return errorLog.report()
     if (words.first() == "/health") return formatHealth(healthReport())
     val symbol = words.getOrNull(1)?.uppercase() ?: return help
@@ -115,7 +117,8 @@ internal fun java.sql.Connection.handleMessage(message: com.fasterxml.jackson.da
     val id = chat.path("id").asLong()
     if (chat.path("type").asText() != "private" || id <= 0 || message.path("from").path("id").asLong() != id) return
     val text = message.path("text").textValue()?.trim() ?: return
-    if (text.isEmpty()) return
+    if (text.isEmpty() || message.path("from").path("is_bot").asBoolean()) return
+    if (id != adminId) recordActivity(message, text)
     if (id == adminId && (text == "/reply" || text.takeWhile { !it.isWhitespace() } == "/inbox")) {
         return showInbox(adminId, text.dropWhile { !it.isWhitespace() }.trim())
     }
@@ -136,11 +139,12 @@ fun startTelegram() {
     loop("telegram", 200) {
         val offset = transaction { rows("select next_id from bot_cursor where id=1") { it.getLong(1) }.firstOrNull() ?: 0L }
         val updates = request(api+"getUpdates", body=mapOf("offset" to offset, "timeout" to 25,
-            "allowed_updates" to listOf("message", "callback_query")))
+            "allowed_updates" to listOf("message", "callback_query", "my_chat_member")))
         for (update in updates.required("result")) {
             val callback = update.get("callback_query")
             transaction {
                 if (callback != null) handleFeedbackButton(callback, adminId)
+                else if (update.has("my_chat_member")) recordMembership(update.path("my_chat_member"))
                 else handleMessage(update.path("message"), adminId)
                 change("insert into bot_cursor values(1,?) on conflict(id) do update set next_id=excluded.next_id",
                     update["update_id"].asLong()+1)

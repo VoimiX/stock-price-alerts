@@ -16,6 +16,7 @@ private val pool by lazy {
         username = "tickerping"
         password = System.getenv("POSTGRES_PASSWORD")
         addDataSourceProperty("ApplicationName", poolName)
+        addDataSourceProperty("currentSchema", "tp")
         maximumPoolSize = 8
         minimumIdle = 2
         connectionTimeout = 10_000
@@ -52,9 +53,15 @@ private fun Connection.runScript(path: String) {
     createStatement().use { it.execute(script) }
 }
 
-fun initialize() = transaction {
+internal fun Connection.initializeSchema() {
+    val legacy = rows("""select to_regclass('public.bot_cursor') is not null
+        and to_regclass('public.watches') is not null
+        and to_regclass('public.prices') is not null""") { it.getBoolean(1) }.single()
+    if (legacy) runScript("/ddl/move_to_tp.sql")
     runScript("/ddl/schema.sql")
 }
+
+fun initialize() = transaction { initializeSchema() }
 
 internal fun Connection.stockId(symbol: String): Int {
     val market = requireNotNull(Market.fromSymbol(symbol)).name

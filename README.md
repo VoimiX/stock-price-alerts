@@ -2,7 +2,7 @@
 
 TickerPing is a personal Telegram bot that tracks stock prices and sends alerts when prices move beyond your thresholds. It runs on Kotlin/JVM and PostgreSQL. It uses one-minute closing prices from the Moscow Exchange (MOEX, TQBR board) and delayed Alpaca SIP data for US stocks on Nasdaq and NYSE.
 
-Anyone can use `/feedback`, `/start`, `/help`, `/list`, `/status`, `/top`, `/top_week` and `/top_month` in a private chat. The watchlist and thresholds are public. Set `TELEGRAM_CHAT_ID` to the positive ID of your private admin chat. Only this account can use `/inbox`, `/reply`, `/watch`, `/remove`, `/health` and `/errors` and receive automatic alerts. Group messages are ignored. The bot replies in Russian.
+Anyone can use `/feedback`, `/start`, `/help`, `/list`, `/status`, `/top`, `/top_week` and `/top_month` in a private chat. The watchlist and thresholds are public. Set `TELEGRAM_CHAT_ID` to the positive ID of your private admin chat. Only this account can use `/stats`, `/inbox`, `/reply`, `/watch`, `/remove`, `/health` and `/errors` and receive automatic alerts. Group messages are ignored. The bot replies in Russian.
 
 ## Quick start
 
@@ -30,6 +30,10 @@ Keep `.env` private. Set `APP_PORT` to override the default local port of 8080.
 
 MOEX is enabled by default. To enable both markets, set `ENABLED_MARKETS=MOEX,US` and add `ALPACA_KEY` and `ALPACA_SECRET` to `.env`. Your Alpaca account needs access to historical SIP bars. Run `docker compose up -d` again to recreate the app container with the new settings.
 
+## PostgreSQL schema
+
+TickerPing uses the `tp` schema. On upgrade, stop older instances before starting this version. The startup transaction moves existing TickerPing tables from `public` to `tp` with their indexes and owned sequences. The database role needs permission to create the schema and must own the tables. For manual queries use `tp.prices` or set the search path to `tp`.
+
 ## Telegram commands
 
 | Command | Action |
@@ -42,6 +46,12 @@ MOEX is enabled by default. To enable both markets, set `ENABLED_MARKETS=MOEX,US
 | `/status` | Show uptime, the latest poll for each market, updates, errors, and stale quotes. Quote age includes trading breaks. |
 | `/errors` | Show the last ten warnings and errors across current and rotated logs, newest first, in Moscow time. |
 | `/health` | Check market workers, Telegram, the delivery queue, PostgreSQL, JVM resources, and cache statistics. |
+
+### Audience statistics
+
+The admin-only `/stats` report counts non-admin accounts from their first private text message after tracking begins. The bot stores the Telegram ID, latest username and first name, first and last message times, public command count and current block status in `bot_users`. No message bodies are stored for analytics.
+
+Today starts at midnight in Moscow. DAU, WAU and MAU count unique accounts that sent text in the last 24 hours, 7 days and 30 days respectively. Feedback text counts as activity but not as a command. Private `my_chat_member` updates track blocks and unblocks for known accounts without changing activity.
 
 ### Feedback
 

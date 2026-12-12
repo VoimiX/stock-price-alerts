@@ -35,8 +35,8 @@ internal fun databaseStorage() = storageCache.get {
     transaction {
         isReadOnly = true
         createStatement().use { it.execute("set local statement_timeout = '2s'") }
-        rows("""select pg_database_size(current_database()), pg_table_size('public.prices'),
-            pg_indexes_size('public.prices'), count(*) from public.prices""") {
+        rows("""select pg_database_size(current_database()), pg_table_size('tp.prices'),
+            pg_indexes_size('tp.prices'), count(*) from tp.prices""") {
             DatabaseStorage(it.getLong(1), it.getLong(2), it.getLong(3), it.getLong(4), Instant.now().toString())
         }.single()
     }

@@ -1,3 +1,6 @@
+create schema if not exists tp;
+set search_path to tp;
+
 create table if not exists stocks (
     id integer generated always as identity primary key,
     market text not null,
@@ -87,4 +90,14 @@ create table if not exists feedback_drafts (
     chat_id bigint primary key,
     ticket_id bigint,
     expires_at timestamptz not null
+);
+
+create table if not exists bot_users (
+    telegram_id bigint primary key,
+    username text,
+    first_name text,
+    created_at timestamptz not null,
+    last_active_at timestamptz not null,
+    commands_count bigint not null default 0,
+    is_blocked boolean not null default false
 );
