@@ -32,7 +32,7 @@ private const val help = """/watch US:NVDA — ±$defaultDailyThreshold% за 24
 /watch MOEX:SBER 7d 5
 /list
 /status
-/stats — статистика пользователей
+/user_stats — статистика пользователей
 /health — состояние сервиса, CPU, память и кэш
 /errors — последние 10 предупреждений и ошибок
 /inbox — неотвеченные обращения
@@ -81,7 +81,7 @@ internal fun java.sql.Connection.command(input: String, isAdmin: Boolean): Strin
     if (words.first() == "/list") return watchList()
     if (words.first() == "/start") return welcome(isAdmin)
     if (!isAdmin) return publicHelp
-    if (words.first() == "/stats") return userStats()
+    if (words.first() == "/user_stats") return userStats()
     if (words.first() == "/errors") return errorLog.report()
     if (words.first() == "/health") return formatHealth(healthReport())
     val symbol = words.getOrNull(1)?.uppercase() ?: return help

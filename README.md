@@ -2,7 +2,7 @@
 
 TickerPing is a personal Telegram bot that tracks stock prices and sends alerts when prices move beyond your thresholds. It runs on Kotlin/JVM and PostgreSQL. It uses one-minute closing prices from the Moscow Exchange (MOEX, TQBR board) and delayed Alpaca SIP data for US stocks on Nasdaq and NYSE.
 
-Anyone can use `/start`, `/help`, `/list`, `/status`, `/top`, `/top_week` and `/top_month` in a private chat. The watchlist and thresholds are public. Set `TELEGRAM_CHAT_ID` to the positive ID of your private admin chat. Only this account can use `/stats`, `/inbox`, `/reply`, `/watch`, `/remove`, `/health` and `/errors` and receive automatic alerts. Group messages are ignored. The bot replies in Russian.
+Anyone can use `/start`, `/help`, `/list`, `/status`, `/top`, `/top_week` and `/top_month` in a private chat. The watchlist and thresholds are public. Set `TELEGRAM_CHAT_ID` to the positive ID of your private admin chat. Only this account can use `/user_stats`, `/inbox`, `/reply`, `/watch`, `/remove`, `/health` and `/errors` and receive automatic alerts. Group messages are ignored. The bot replies in Russian.
 
 ## Quick start
 
@@ -49,7 +49,7 @@ TickerPing uses the `tp` schema. On upgrade, stop older instances before startin
 
 ### Audience statistics
 
-The admin-only `/stats` report counts non-admin accounts from their first private text message after tracking begins. The bot stores the Telegram ID, latest username and first name, first and last message times, public command count and current block status in `bot_users`. No message bodies are stored for analytics.
+The admin-only `/user_stats` report counts non-admin accounts from their first private text message after tracking begins. The bot stores the Telegram ID, latest username and first name, first and last message times, public command count and current block status in `bot_users`. No message bodies are stored for analytics.
 
 Today starts at midnight in Moscow. DAU, WAU and MAU count unique accounts that sent text in the last 24 hours, 7 days and 30 days respectively. Feedback text counts as activity but not as a command. Private `my_chat_member` updates track blocks and unblocks for known accounts without changing activity.
 

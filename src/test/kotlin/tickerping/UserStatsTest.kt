@@ -47,11 +47,11 @@ class UserStatsTest : PostgresTest() {
 
     @Test
     fun onlyAdminGetsStatsAndGroupChatsAreIgnored() {
-        send(admin, "/stats")
+        send(admin, "/user_stats")
         assertContains(messages().single(), "Всего — 0")
-        send(guest, "/stats")
+        send(guest, "/user_stats")
         assertFalse(messages().last().contains("Всего"))
-        assertFalse(messages().last().contains("/stats"))
+        assertFalse(messages().last().contains("/user_stats"))
         send(guest + 1, "/help", type = "group")
         assertContains(report(), "Всего — 1")
         assertContains(report(), "Команд — 0")
