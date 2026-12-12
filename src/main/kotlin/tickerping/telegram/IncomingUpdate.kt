@@ -25,8 +25,15 @@ internal fun processUpdate(
         checkDeadline()
         if (deadlineMs != null) createStatement().use { it.execute("set local statement_timeout = '3s'") }
         var accepted = true
-        val cursor = rows("select next_id from bot_cursor where id=1 for update") { it.getLong(1) }.singleOrNull()
-        if (cursor != null && id < cursor) return@transaction true
+        // Gateway requests can commit out of update_id order. Claim each ID in the
+        // same transaction as the reply. A rollback releases the claim for retry.
+        if (deadlineMs != null) {
+            val claimed = change("insert into gateway_receipts(update_id) values (?) on conflict do nothing", id)
+            if (claimed == 0) return@transaction true
+        } else {
+            val cursor = rows("select next_id from bot_cursor where id=1 for update") { it.getLong(1) }.singleOrNull()
+            if (cursor != null && id < cursor) return@transaction true
+        }
         for (attempt in 1..MAX_ATTEMPTS) {
             checkDeadline()
             val point = setSavepoint()
@@ -47,7 +54,7 @@ internal fun processUpdate(
                 log.error("Не удалось обработать обновление Telegram $id", e)
             }
         }
-        change("insert into bot_cursor values(1,?) on conflict(id) do update set next_id=excluded.next_id", id + 1)
+        if (deadlineMs == null) change("insert into bot_cursor values(1,?) on conflict(id) do update set next_id=excluded.next_id", id + 1)
         checkDeadline()
         accepted
     }

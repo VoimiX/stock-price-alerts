@@ -55,6 +55,11 @@ create table if not exists quote_polls (
     last_data bigint
 );
 
+create table if not exists gateway_receipts (
+    update_id bigint primary key,
+    processed_at timestamptz not null default now()
+);
+
 create table if not exists bot_cursor (
     id integer primary key,
     next_id bigint not null

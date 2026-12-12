@@ -38,11 +38,29 @@ TickerPing uses the `tp` schema. On upgrade, stop older instances before startin
 
 The default JVM process polls Telegram directly. In gateway mode an independent [Python service](gateway/gateway.py) owns long polling and posts updates to the local JVM. The gateway needs Python 3.10+ and the standard library. It has no database credentials. A successful HTTP 204 confirms processing, including queuing any reply. Delivery still uses the normal dispatcher. Empty polls send heartbeats to the Telegram worker in /health.
 
-1. Copy gateway/gateway.py to /opt/tickerping/gateway/gateway.py and gateway/tickerping-gateway.service to /etc/systemd/system/. Keep the script readable by the dynamic service user. Run systemctl daemon-reload.
-2. Generate a random shared secret (32 bytes encoded as 64 hex digits). Set TELEGRAM_GATEWAY_SECRET and HTTP_BIND_HOST=127.0.0.1 in the JVM service environment. Put only TELEGRAM_TOKEN and the same TELEGRAM_GATEWAY_SECRET in /etc/tickerping/gateway.env, owned by root with mode 0600. Keep environment files out of Git.
+Upgrade the JVM before enabling the parallel gateway. Older JVM versions use a single cursor and can skip out-of-order requests. The gateway forwards up to four requests concurrently and keeps a window of 20 Telegram updates including running and completed requests awaiting confirmation. Excess updates remain in Telegram. Messages, callbacks and membership events from one sender are processed in order. Other senders may finish earlier. The local offset file also tracks completed IDs beyond a gap. The JVM stores gateway update IDs in tp.gateway_receipts in the reply transaction and cleans up entries older than two days daily.
+
+1. Copy gateway.py, incidents.py, circuit_breaker.py and rate_limit.py from gateway/ to /opt/tickerping/gateway/ and gateway/tickerping-gateway.service to /etc/systemd/system/. Keep the script readable by the dynamic service user. Run systemctl daemon-reload.
+2. Generate a random shared secret (32 bytes encoded as 64 hex digits). Set TELEGRAM_GATEWAY_SECRET and HTTP_BIND_HOST=127.0.0.1 in the JVM service environment. Put TELEGRAM_TOKEN, the private admin TELEGRAM_CHAT_ID and the same TELEGRAM_GATEWAY_SECRET in /etc/tickerping/gateway.env, owned by root with mode 0600. Keep environment files out of Git.
 3. Restart the updated JVM service first to disable its getUpdates loop. Then run systemctl enable --now tickerping-gateway. Check both services and /health. To revert, stop and disable the gateway before removing TELEGRAM_GATEWAY_SECRET and restarting the JVM.
 
-The JVM checks a four-second deadline before committing. The gateway uses a six-second socket timeout and a two-second cooldown after failures. On failure it replies directly to private text messages or buttons. An acknowledged fallback advances a local offset in /var/lib/tickerping-gateway, so the command is not scheduled for later execution. Membership events during outages may be missed. If a commit succeeds but its acknowledgement is lost, the user may get both a reply and an outage notice. The gateway cannot guarantee delivery during host, network or Telegram outages, or detect a crash after a successful acknowledgement.
+The JVM checks a four-second deadline before committing. The gateway uses a six-second socket timeout. On failure it replies directly to private text messages or buttons. An acknowledged fallback advances a local offset in /var/lib/tickerping-gateway, so the command is not scheduled for later execution. Membership events during outages may be missed. If a commit succeeds but its acknowledgement is lost, the user may get both a reply and an outage notice. The gateway cannot guarantee delivery during host, network or Telegram outages, or detect a crash after a successful acknowledgement.
+
+The gateway handles the private admin command /incidents independently of the JVM. Use /incidents 1 to inspect a specific outage. The gateway adds the command to the admin menu and sends a recovery summary automatically. The history in StateDirectory/incidents.sqlite3 records UTC timestamps, update IDs, per-incident keyed user hashes, confirmed fallback responses and failed send attempts. No message bodies or raw chat IDs are stored in the incident database.
+
+The first failed probe or request starts an incident. Empty polls and admin reports do not count as fallback requests. Incident tracking starts independently of the circuit breaker. A successful forwarded request also confirms availability. The first successful user request is recorded separately from probe recovery. It means the backend acknowledged the update, not that the recipient read a message. The report shows times in Moscow time.
+
+### Backend circuit breaker
+
+The first two failed calls still allow the next user through. Three consecutive failed forwards or health checks open the circuit. While open, private requests get the fallback immediately. They do not extend the pause. The polling loop schedules one control request after 5 seconds, then waits 10, 20 and finally 30 seconds between failed probes. A successful authenticated heartbeat plus healthy PostgreSQL and dispatcher checks reset the breaker. A market outage alone does not block commands.
+
+Telegram long polling wakes for probes even without incoming messages. Timings are approximate because the same thread handles Telegram requests. The in-memory breaker resets on restart. The local /incidents command and rate limiter stay available throughout.
+
+### Per-user rate limit
+
+The gateway shares one in-memory token bucket per Telegram user across private text messages and button clicks, including admin commands. Each accepted update costs one token. The defaults allow 10 immediate requests and restore one token per second up to 10. Set positive integers GATEWAY_BURST and GATEWAY_REFILL_SECONDS in gateway.env to adjust the capacity and seconds per token. This is a burst allowance with continuous refill, not a strict rolling window.
+
+Rejected updates are acknowledged locally and never queued for later execution. The gateway warns once per uninterrupted run of rejections and silently acknowledges additional button clicks. Rate limits do not count as outages. Idle buckets expire after a full refill interval and all buckets reset on restart. Direct JVM polling bypasses the gateway limiter.
 
 Run gateway tests with python3 -B -m unittest discover -s gateway.
 

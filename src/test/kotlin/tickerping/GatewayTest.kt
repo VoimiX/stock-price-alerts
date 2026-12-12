@@ -55,6 +55,9 @@ class GatewayTest : PostgresTest() {
             assertTrue(messages().isEmpty())
             repeat(2) { assertEquals(204, post(update)) }
             assertContains(messages().single(), "/feedback")
+            val earlier = update.replace(":10,", ":8,").replace(":9}", ":6}")
+            repeat(2) { assertEquals(204, post(earlier)) }
+            assertEquals(2, messages().size)
         } finally {
             server.stop(0)
             workers.remove("telegram")
@@ -62,7 +65,7 @@ class GatewayTest : PostgresTest() {
     }
 
     @Test
-    fun lateReplyRollsBackAlongWithCursor() {
+    fun lateReplyRollsBackAlongWithReceipt() {
         assertFailsWith<SQLTimeoutException> {
             processUpdate(json.readTree("""{"update_id":11}"""), System.currentTimeMillis() + 200) {
                 change("insert into messages(body) values ('late')")
@@ -70,6 +73,6 @@ class GatewayTest : PostgresTest() {
             }
         }
         assertTrue(messages().isEmpty())
-        assertTrue(transaction { rows("select 1 from bot_cursor") { true }.isEmpty() })
+        assertTrue(transaction { rows("select 1 from gateway_receipts") { true }.isEmpty() })
     }
 }

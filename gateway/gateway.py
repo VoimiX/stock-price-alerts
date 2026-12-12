@@ -1,4 +1,6 @@
 """Independent Telegram long poller for a loopback-only TickerPing backend."""
+from concurrent.futures import ThreadPoolExecutor
+from queue import Empty, Queue
 import http.client
 import json
 import logging
@@ -6,10 +8,21 @@ import os
 from pathlib import Path
 import re
 import time
+import sys
+import sqlite3
+
+# systemd starts Python with -I. Load the sibling module from the root-owned install directory.
+if sys.flags.isolated:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from circuit_breaker import CircuitBreaker
+from incidents import Incidents
+from rate_limit import TokenBuckets
 
 UNAVAILABLE = ("Сервис временно недоступен. Делаем всё возможное, чтобы восстановить работу. "
                "Попробуйте чуть позже.")
-POLL = {"timeout": 25, "allowed_updates": ["message", "callback_query", "my_chat_member"]}
+WORKERS = 4
+WINDOW = WORKERS + 16
+POLL = {"limit": WINDOW, "timeout": 25, "allowed_updates": ["message", "callback_query", "my_chat_member"]}
 
 
 class TelegramError(Exception):
@@ -33,7 +46,7 @@ def api(token, method, data):
         conn.close()
 
 
-def forward(secret, update, port=8080):
+def forward(secret, update, port=8080, failed=None):
     # No proxies or redirects. Keep two seconds between the transaction deadline and network timeout.
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=6)
     try:
@@ -43,17 +56,42 @@ def forward(secret, update, port=8080):
         conn.request("POST", "/internal/telegram", body, headers)
         response = conn.getresponse()
         if response.status != 204:
-            logging.warning("Backend returned HTTP %d", response.status)
+            if failed:
+                failed(f"HTTP {response.status}")
+            else:
+                logging.warning("Backend returned HTTP %d", response.status)
             return False
         return True
     except (OSError, http.client.HTTPException) as error:
-        logging.warning("Backend unavailable: %s", type(error).__name__)
+        if failed:
+            failed(type(error).__name__)
+        else:
+            logging.warning("Backend unavailable: %s", type(error).__name__)
         return False
     finally:
         conn.close()
 
 
-def fallback(update):
+def ready(port=8080):
+    # The empty POST confirms the JVM is alive. It does not check the database.
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+    try:
+        conn.request("GET", "/health")
+        response = conn.getresponse()
+        health = json.loads(response.read())
+        # A market outage alone does not prevent bot replies.
+        if health["database"]["status"] != "UP":
+            return "PostgreSQL"
+        if health["workers"]["delivery"]["status"] != "UP":
+            return "Dispatcher"
+        return None
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as error:
+        return type(error).__name__
+    finally:
+        conn.close()
+
+
+def private_sender(update):
     callback = update.get("callback_query")
     message = (callback or update).get("message", {})
     chat = message.get("chat", {})
@@ -61,67 +99,271 @@ def fallback(update):
     if (chat.get("type") != "private" or not chat.get("id") or chat["id"] != sender.get("id")
             or sender.get("is_bot")):
         return None
-    if callback:
-        return "answerCallbackQuery", {"callback_query_id": callback["id"], "text": UNAVAILABLE, "show_alert": True}
-    if message.get("text", "").strip():
-        return "sendMessage", {"chat_id": chat["id"], "text": UNAVAILABLE}
+    if callback or message.get("text", "").strip():
+        return sender["id"]
     return None
 
 
+def direct_reply(update, user, text):
+    callback = update.get("callback_query")
+    if callback:
+        return "answerCallbackQuery", {"callback_query_id": callback["id"], "text": text, "show_alert": True}
+    return "sendMessage", {"chat_id": user, "text": text}
+
+
+def fallback(update):
+    user = private_sender(update)
+    return direct_reply(update, user, UNAVAILABLE) if user else None
+
+
 class Gateway:
-    def __init__(self, telegram, backend, checkpoint):
+    def __init__(self, telegram, backend, checkpoint, history=None, admin=None, probe=ready, limiter=None,
+                 circuit=None):
         self.telegram = telegram
         self.backend = backend
         self.checkpoint = checkpoint
-        self.offset = int(checkpoint.read_text()) if checkpoint.exists() else 0
+        # The first number is the confirmed prefix. Later IDs finished ahead of it.
+        state = checkpoint.read_text().split() if checkpoint.exists() else ["0"]
+        self.offset = int(state[0])
+        self.finished = set(map(int, state[1:]))
+        self.window = {}
+        self.running = {}
+        self.results = Queue()
+        self.pool = ThreadPoolExecutor(max_workers=WORKERS, thread_name_prefix="telegram")
+        self.generation = 0
         self.pending = None
-        self.retry_at = 0
+        self.circuit = circuit or CircuitBreaker()
+        self.history = history
+        self.admin = admin
+        self.probe = probe
+        self.report_at = 0
+        self.limiter = limiter or TokenBuckets()
+
+    def sync_menu(self):
+        scope = {"type": "chat", "chat_id": self.admin}
+        try:
+            commands = self.telegram("getMyCommands", {"scope": scope})
+            if commands and not any(c["command"] == "incidents" for c in commands):
+                commands.append({"command": "incidents", "description": "История сбоев"})
+                self.telegram("setMyCommands", {"scope": scope, "commands": commands})
+        except (TelegramError, OSError, ValueError, http.client.HTTPException) as error:
+            logging.warning("Admin menu: %s", type(error).__name__)
+
+    def limited(self, update, user, blocked):
+        if blocked is None:
+            return False
+        number = update["update_id"]
+        if blocked.warn:
+            text = f"Слишком много запросов. Попробуйте через {blocked.retry_seconds} сек."
+            self.pending = (number, *direct_reply(update, user, text))
+        elif "callback_query" in update:
+            # Dismiss the Telegram button spinner without another alert.
+            self.pending = (number, "answerCallbackQuery", {"callback_query_id": update["callback_query"]["id"]})
+        else:
+            self.complete(number)
+            return True
+        self.send_pending()
+        return True
+
+    def incident_command(self, update):
+        message = update.get("message", {})
+        words = message.get("text", "").split(maxsplit=1)
+        if not words or words[0].split("@")[0] != "/incidents":
+            return False
+        chat = message.get("chat", {})
+        sender = message.get("from", {})
+        if (self.admin and chat.get("type") == "private" and chat.get("id") == self.admin
+                and sender.get("id") == self.admin and not sender.get("is_bot")):
+            text = (self.history.report(words[1].strip() if len(words) > 1 else "")
+                    if self.history else "Статистика временно недоступна.")
+            self.pending = (update["update_id"], "sendMessage", {"chat_id": self.admin, "text": text})
+            self.send_pending()
+        else:
+            self.complete(update["update_id"])
+        return True
+
+    def notify(self):
+        if not self.history or not self.admin or time.monotonic() < self.report_at:
+            return
+        number = self.history.unreported()
+        if number is None:
+            return
+        try:
+            self.telegram("sendMessage", {"chat_id": self.admin, "text": self.history.detail(number)})
+        except (TelegramError, OSError, ValueError, http.client.HTTPException) as error:
+            self.report_at = time.monotonic() + max(30, getattr(error, "delay", 0))
+            logging.warning("Recovery report pending: %s", type(error).__name__)
+        else:
+            self.history.reported(number)
+
+    def heartbeat(self):
+        # Only the polling thread probes. A rejected request never extends the cooldown.
+        if self.circuit.open and not self.circuit.due:
+            return
+        recovering = self.circuit.failures or (self.history and self.history.current())
+        reason = None
+        if self.backend(None) is not True:
+            reason = "JVM"
+        elif recovering:
+            reason = self.probe()
+        if reason is not None:
+            self.circuit.failure()
+            if self.history:
+                self.history.failure(reason)
+        else:
+            self.circuit.success()
+            if recovering and self.history:
+                self.history.success()
+
+    def close(self):
+        self.pool.shutdown(wait=True)
 
     def complete(self, update_id):
-        # Persist only the offset, never the message, chat ID or token.
+        # Telegram confirms every earlier ID at once, including gaps in numbering.
+        self.finished.add(update_id)
+        offset = self.offset
+        for number in self.window:
+            if number not in self.finished:
+                break
+            offset = number + 1
+        remaining = {n for n in self.finished if n >= offset}
         tmp = self.checkpoint.with_suffix(".tmp")
-        tmp.write_text(str(update_id + 1), encoding="ascii")
+        tmp.write_text(" ".join(map(str, [offset, *sorted(remaining)])), encoding="ascii")
         tmp.replace(self.checkpoint)
-        self.offset = update_id + 1
+        self.offset = offset
+        self.finished = remaining
+        while self.window and next(iter(self.window)) < offset:
+            del self.window[next(iter(self.window))]
         self.pending = None
 
     def send_pending(self):
         update_id, method, data = self.pending
         try:
             self.telegram(method, data)
-        except TelegramError as error:
-            if error.code not in (400, 403):
+        except (TelegramError, OSError, ValueError, http.client.HTTPException) as error:
+            if self.history:
+                self.history.outcome(update_id, False)
+            if not isinstance(error, TelegramError) or error.code not in (400, 403):
                 raise
             logging.warning("Telegram rejected response: HTTP %s", error.code)
+        else:
+            self.complete(update_id)
+            if self.history:
+                self.history.outcome(update_id, True)
+            return
         self.complete(update_id)
+
+    def fetch(self, timeout):
+        batch = self.telegram("getUpdates", dict(POLL, offset=self.offset, timeout=timeout))
+        for update in batch:
+            if len(self.window) >= WINDOW:
+                break
+            number = update["update_id"]
+            if number < self.offset or number in self.window:
+                continue
+            user = private_sender(update)
+            event = update.get("callback_query") or update.get("my_chat_member") or update.get("message", {})
+            key = event.get("from", {}).get("id") or event.get("chat", {}).get("id")
+            blocked = self.limiter.take(user) if user and number not in self.finished else None
+            self.window[number] = (update, key, blocked, self.history.now() if self.history else 0)
+
+    def dispatch(self):
+        # Only submit runnable heads. Waiting for the same sender never occupies a worker.
+        busy = set(self.running.values())
+        for number in list(self.window):
+            if number < self.offset or number in self.finished:
+                continue
+            update, key, blocked, received = self.window[number]
+            if key in busy:
+                continue
+            if blocked and self.limited(update, private_sender(update), blocked):
+                continue
+            if self.incident_command(update):
+                continue
+            if self.circuit.open:
+                self.respond(update, received, False)
+                continue
+            if len(self.running) == WORKERS:
+                break
+            busy.add(key)
+            self.running[number] = key
+            job = self.pool.submit(self.backend, update)
+            generation = self.generation
+            job.add_done_callback(lambda future, n=number, g=generation: self.results.put((n, g, future)))
+
+    def finish(self, result):
+        number, generation, job = result
+        del self.running[number]
+        update, _, _, received = self.window[number]
+        outcome = job.result()
+        accepted = outcome is True
+        # A late response from a previous generation cannot close an open circuit.
+        current = generation == self.generation
+        if current:
+            if accepted:
+                self.circuit.success()
+            else:
+                self.circuit.failure()
+                if self.circuit.open:
+                    self.generation += 1
+        self.respond(update, received, accepted, current, outcome if isinstance(outcome, str) else "JVM")
+
+    def respond(self, update, received, accepted, current=True, reason="JVM"):
+        number = update["update_id"]
+        user = private_sender(update)
+        if self.history:
+            if accepted and current:
+                self.history.success(user_request=user is not None)
+            elif not accepted and user:
+                self.history.failure(reason, started=received or self.history.now())
+                self.history.request(number, user, received or self.history.now())
+        callback = update.get("callback_query")
+        if accepted and callback:
+            reply = ("answerCallbackQuery", {"callback_query_id": callback["id"]})
+        else:
+            reply = None if accepted else fallback(update)
+        if reply:
+            self.pending = (number, *reply)
+            self.send_pending()
+        else:
+            self.complete(number)
 
     def poll(self):
         if self.pending:
             self.send_pending()
             return
-        batch = self.telegram("getUpdates", dict(POLL, offset=self.offset))
-        if not batch:
-            self.backend(None)
-            return
-        for update in batch:
-            number = update["update_id"]
-            if number < self.offset:
-                continue
-            accepted = False
-            if time.monotonic() >= self.retry_at:
-                accepted = self.backend(update)
-                if not accepted:
-                    self.retry_at = time.monotonic() + 2
-            callback = update.get("callback_query")
-            if accepted and callback:
-                reply = ("answerCallbackQuery", {"callback_query_id": callback["id"]})
+        self.limiter.expire()
+        self.notify()
+        if self.circuit.due:
+            self.heartbeat()
+            self.notify()
+        if not self.window:
+            timeout = self.circuit.poll_timeout(5 if self.history and self.history.current() else POLL["timeout"])
+            self.fetch(timeout)
+            if not self.window:
+                self.heartbeat()
+        while self.window:
+            if self.circuit.due:
+                self.heartbeat()
+            self.dispatch()
+            if not self.running:
+                break
+            # While a slow request runs, admit new users without acknowledging unfinished IDs.
+            try:
+                result = self.results.get(timeout=0.5 if len(self.window) < WINDOW else None)
+            except Empty:
+                self.fetch(0)
             else:
-                reply = None if accepted else fallback(update)
-            if reply:
-                self.pending = (number, *reply)
-                self.send_pending()
-            else:
-                self.complete(number)
+                self.finish(result)
+        self.notify()
+
+
+def send_to_jvm(secret, update):
+    # Workers return diagnostics to the polling thread, which owns SQLite and the breaker.
+    errors = []
+    if forward(secret, update, failed=errors.append):
+        return True
+    return errors[0] if errors else "JVM"
 
 
 def main():
@@ -130,11 +372,30 @@ def main():
     if not token or not re.fullmatch("[a-fA-F0-9]{64}", secret):
         raise SystemExit("Missing bot token or invalid gateway secret")
     path = Path(os.environ["STATE_DIRECTORY"]) / "offset"
+    admin = int(os.environ["TELEGRAM_CHAT_ID"])
+    if admin <= 0:
+        raise SystemExit("Admin chat must be private")
     gateway = Gateway(lambda method, data: api(token, method, data),
-                      lambda update: forward(secret, update), path)
+                      lambda update: send_to_jvm(secret, update),
+                      path, admin=admin, limiter=TokenBuckets.from_env(os.environ))
+    retry_history = 0
+    menu_at = 0
     while True:
         try:
+            now = time.monotonic()
+            if not gateway.history and now >= retry_history:
+                gateway.history = Incidents(path.with_name("incidents.sqlite3"), secret)
+            if now >= menu_at:
+                gateway.sync_menu()
+                menu_at = now + 3600
+            outage = gateway.history and gateway.history.current()
             gateway.poll()
+            if outage and not gateway.history.current():
+                menu_at = time.monotonic() + 10
+        except sqlite3.Error as error:
+            logging.warning("Statistics unavailable: %s", type(error).__name__)
+            gateway.history = None
+            retry_history = time.monotonic() + 60
         except TelegramError as error:
             logging.warning("Telegram HTTP %s", error.code)
             time.sleep(error.delay)

@@ -23,5 +23,6 @@ internal fun startPriceCleanup() {
     loop("price-cleanup", Duration.ofDays(1).toMillis(), timeoutSeconds = Duration.ofHours(25).seconds,
         retryDelay = Duration.ofMinutes(5).toMillis()) {
         cleanupPrices(Instant.now(), days)
+        transaction { change("delete from gateway_receipts where processed_at < now() - interval '2 days'") }
     }
 }

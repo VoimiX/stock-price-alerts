@@ -47,6 +47,6 @@ private fun receive(exchange: HttpExchange, expected: ByteArray, admin: Long): I
     val update = json.readTree(body)
     if (!update.path("update_id").isIntegralNumber || !update.path("update_id").canConvertToLong()) return 400
     if (workers["delivery"]?.state(now) == HealthState.DOWN) return 503
-    // Acknowledge only after the response and cursor have committed together.
+    // Acknowledge only after the response and update receipt have committed together.
     return if (routeUpdate(update, admin, minOf(deadline, System.currentTimeMillis() + 4000))) 204 else 503
 }

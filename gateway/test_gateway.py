@@ -75,7 +75,6 @@ class GatewayTest(unittest.TestCase):
                                       lambda u: gateway.forward("test", u, server.server_port), self.path)
                 bot.poll()
                 self.batch.append(message(11))
-                bot.retry_at = 0
                 bot.poll()
                 self.assertEqual(len(self.sent), 1)
                 self.assertEqual(bot.offset, 12)

@@ -2,6 +2,9 @@ package tickerping
 
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import tickerping.config.appConfig
 import tickerping.health.HealthState
 import tickerping.health.LinuxMetrics
@@ -23,6 +26,10 @@ fun main() {
     initialize()
     val bindHost = config.bindHost
     val server = HttpServer.create(InetSocketAddress(bindHost, 8080), 0)
+    val httpWorkers = ThreadPoolExecutor(
+        4, 4, 0, TimeUnit.SECONDS, ArrayBlockingQueue(16), ThreadPoolExecutor.CallerRunsPolicy()
+    )
+    server.executor = httpWorkers
     server.createContext("/health") { exchange ->
         val report = healthReport()
         val healthy = report["status"] != HealthState.DOWN
@@ -41,7 +48,8 @@ fun main() {
     Runtime.getRuntime().addShutdownHook(Thread({
         jobs.requestStop()
         try {
-            server.stop(2)
+            server.stop(5)
+            httpWorkers.shutdownNow()
             jobs.awaitStop(config.shutdownGrace)
         } finally {
             closeDatabase()
@@ -60,6 +68,7 @@ fun main() {
     } catch (error: Throwable) {
         jobs.requestStop()
         server.stop(0)
+        httpWorkers.shutdownNow()
         throw error
     }
 }
