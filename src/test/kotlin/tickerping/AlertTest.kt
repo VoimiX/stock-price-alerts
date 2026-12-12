@@ -127,6 +127,6 @@ object RestartProbe {
         storePrices(QuoteCursor("MOEX:SBER", start + 600), listOf(
             Quote(start + 1200, "103.5".toBigDecimal()),
             Quote(start + 1800, "100.837".toBigDecimal())
-        ), start - 86400)
+        ))
     }
 }

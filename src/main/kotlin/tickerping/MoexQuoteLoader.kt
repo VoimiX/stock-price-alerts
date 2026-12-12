@@ -10,7 +10,7 @@ internal object MoexQuoteLoader : QuoteLoader {
     private const val PARALLELISM = 4
     val circuit = MoexCircuit()
 
-    override fun load(cursors: List<QuoteCursor>, now: Instant, oldest: Long): LoadResult? {
+    override fun load(cursors: List<QuoteCursor>, now: Instant): LoadResult? {
         if (cursors.isEmpty()) return LoadResult(0, 0)
         val available = circuit.canPoll {
             val end = now.truncatedTo(ChronoUnit.MINUTES)
@@ -21,7 +21,7 @@ internal object MoexQuoteLoader : QuoteLoader {
         val pollId = correlationId()
         val tasks = cursors.map { cursor ->
             Callable {
-                if (circuit.nextProbe == null) correlated(pollId) { loadTicker(cursor, now, oldest) } else LoadResult(0, 0)
+                if (circuit.nextProbe == null) correlated(pollId) { loadTicker(cursor, now) } else LoadResult(0, 0)
             }
         }
         return Executors.newFixedThreadPool(PARALLELISM).use { pool ->
@@ -33,12 +33,12 @@ internal object MoexQuoteLoader : QuoteLoader {
         }
     }
 
-    private fun loadTicker(cursor: QuoteCursor, now: Instant, oldest: Long): LoadResult {
+    private fun loadTicker(cursor: QuoteCursor, now: Instant): LoadResult {
         var received = false
         return try {
             val quotes = moexQuotes(cursor.symbol, Instant.ofEpochSecond(cursor.since), now, ::loadPage)
             received = true
-            storePrices(cursor, quotes, oldest)
+            storePrices(cursor, quotes)
             LoadResult(if (quotes.isEmpty()) 0 else 1, 0, true)
         } catch (_: PollPaused) {
             LoadResult(0, 0)

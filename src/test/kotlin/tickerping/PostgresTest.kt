@@ -25,7 +25,7 @@ abstract class PostgresTest {
     protected fun quote(minutes: Int, price: String) = Quote(start + minutes * 60L, price.toBigDecimal())
 
     protected fun ingest(vararg quotes: Quote, ticker: String = symbol, recovering: Boolean = false) {
-        storePrices(QuoteCursor(ticker, start, recovering), quotes.toList(), start - 30L * 86400)
+        storePrices(QuoteCursor(ticker, start, recovering), quotes.toList())
     }
 
     protected fun messages() = transaction {

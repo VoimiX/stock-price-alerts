@@ -6,5 +6,5 @@ internal data class QuoteCursor(val symbol: String, val since: Long, val recover
 
 internal interface QuoteLoader {
     val market: Market
-    fun load(cursors: List<QuoteCursor>, now: Instant, oldest: Long): LoadResult?
+    fun load(cursors: List<QuoteCursor>, now: Instant): LoadResult?
 }

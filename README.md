@@ -14,6 +14,7 @@ Only the configured Telegram chat can manage alerts. The bot replies in Russian.
    TELEGRAM_TOKEN=your_bot_token
    TELEGRAM_CHAT_ID=your_numeric_chat_id
    ENABLED_MARKETS=MOEX
+   PRICE_RETENTION_DAYS=45
    ```
 
 3. Start the service with Docker Compose.
@@ -72,7 +73,9 @@ When a rule becomes active, TickerPing checks the latest one-minute close and pr
 - **Subsequent alerts.** Once the price crosses the threshold, TickerPing queues a message in PostgreSQL. The next comparison uses the price and timestamp of that alert, with a minimum interval of five minutes. When the reference falls outside the rule window, the bot resumes comparing against the lowest and highest eligible closes.
 - **Threshold changes.** Editing a threshold preserves the last alert price, its timestamp, and the last minute checked.
 
-The service stores 30 days of prices plus one reference quote at or before the cutoff. On first load or after a long interruption, it can request up to 37 days of history to find that reference. Each market uses the same source for historical and current prices. Prices are unadjusted for stock splits. Moves within a minute are excluded.
+A background worker runs at startup and every 24 hours after completion. It deletes quotes older than `PRICE_RETENTION_DAYS` (default 45) for all stocks, including removed tickers and disabled markets. It runs independently of Telegram and market polling. Check `price-cleanup` in HTTP `/health`. Failed runs retry after five minutes.
+
+Use an integer of at least 30 days for the monthly ranking. Allow extra days for weekends and holidays so the ranking can find a reference quote. Increasing retention does not extend the initial download. On first load or after a long interruption, the service can request up to 37 days of history. Each market uses the same source for historical and current prices. Prices are unadjusted for stock splits. Moves within a minute are excluded.
 
 Data feed delays and the polling interval affect delivery time. A crash after Telegram accepts a message but before PostgreSQL records delivery can cause a duplicate.
 

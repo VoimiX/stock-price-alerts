@@ -6,6 +6,7 @@ import java.net.InetSocketAddress
 fun main() {
     Thread.setDefaultUncaughtExceptionHandler { _, error -> log.error("Необработанная ошибка", error) }
     initialize()
+    startPriceCleanup()
     LinuxMetrics.start()
     startTelegram()
     if (!System.getenv("TELEGRAM_TOKEN").isNullOrBlank()) startMonitor()

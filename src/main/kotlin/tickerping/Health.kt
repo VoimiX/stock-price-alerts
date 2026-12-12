@@ -58,7 +58,7 @@ internal fun healthReport(): Map<String, Any?> {
         "uptimeSeconds" to ManagementFactory.getRuntimeMXBean().uptime / 1000,
         "resources" to resources(),
         "topCache" to topCache.stats(),
-        "monitoringEnabled" to workers.isNotEmpty()
+        "monitoringEnabled" to workers.keys.any { it.startsWith("prices-") }
     )
     val probe = MoexQuoteLoader.circuit.nextProbe
     if (probe != null) {

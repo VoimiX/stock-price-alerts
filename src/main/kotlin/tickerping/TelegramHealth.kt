@@ -57,6 +57,7 @@ internal fun formatHealth(report: Map<String, Any?>): String = buildString {
         val label = when (name) {
             "telegram" -> "Telegram"
             "delivery" -> "Dispatcher"
+            "price-cleanup" -> "Очистка котировок"
             else -> name.removePrefix("prices-")
         }
         val market = markets?.get(label) as? Map<*, *>

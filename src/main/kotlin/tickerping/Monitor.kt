@@ -2,16 +2,12 @@ package tickerping
 
 import java.time.Instant
 
-internal fun storePrices(cursor: QuoteCursor, fresh: List<Quote>, oldest: Long) = transaction {
+internal fun storePrices(cursor: QuoteCursor, fresh: List<Quote>) = transaction {
     val symbol = cursor.symbol
     val id = stockId(symbol)
     save(id, fresh)
     val triggered = evaluate(symbol, id, cursor.recovering)
     if (cursor.recovering) completeTicker(symbol, id, triggered)
-    // Keep the last known close at the month boundary, including across trading breaks.
-    change("""delete from prices where stock_id=? and ts < (
-        select max(ts) from prices where stock_id=? and ts<=?
-    )""", id, id, oldest)
 }
 
 fun startMonitor() {
@@ -28,7 +24,7 @@ fun startMonitor() {
                 QuoteCursor(symbol, since, symbol in recovering)
             }
         }
-        val result = loader.load(cursors, now, oldest)
+        val result = loader.load(cursors, now)
         val finished = Instant.now().epochSecond
         if (result == null) {
             transaction { recordAvailability(loader.market, false, finished) }

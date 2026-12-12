@@ -3,7 +3,13 @@ package tickerping
 import java.time.Instant
 import kotlin.concurrent.thread
 
-internal fun loop(name: String, delay: Long, timeoutSeconds: Long = 90, action: () -> Unit): Thread {
+internal fun loop(
+    name: String,
+    delay: Long,
+    timeoutSeconds: Long = 90,
+    retryDelay: Long = 5000,
+    action: () -> Unit
+): Thread {
     val started = Instant.now().epochSecond
     workers[name] = WorkerPulse(started, timeoutSeconds)
     return thread(name = name) {
@@ -20,7 +26,7 @@ internal fun loop(name: String, delay: Long, timeoutSeconds: Long = 90, action: 
                         pulse.copy(consecutiveErrors = pulse.consecutiveErrors + 1)
                     }
                     log.error("Сбой задачи $name", e)
-                    Thread.sleep(5000)
+                    Thread.sleep(retryDelay)
                 }
             }
         }

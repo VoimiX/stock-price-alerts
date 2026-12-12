@@ -5,7 +5,7 @@ import java.time.Instant
 internal object UsQuoteLoader : QuoteLoader {
     override val market = Market.US
 
-    override fun load(cursors: List<QuoteCursor>, now: Instant, oldest: Long): LoadResult {
+    override fun load(cursors: List<QuoteCursor>, now: Instant): LoadResult {
         var updated = 0
         var failed = 0
         var sourceAvailable: Boolean? = null
@@ -26,7 +26,7 @@ internal object UsQuoteLoader : QuoteLoader {
                         if (quotes.any { it.end > positions.getValue(key) }) advanced.add(key)
                     }
                     sourceAvailable = true
-                    batch.forEach { storePrices(it, emptyList(), oldest) }
+                    batch.forEach { storePrices(it, emptyList()) }
                 } catch (e: Exception) {
                     if (e is InterruptedException) throw e
                     if (sourceAvailable == null && e !is java.sql.SQLException) sourceAvailable = false
