@@ -108,20 +108,35 @@ function Page({data,tab,days,go}){
     const rows=Object.entries(data.days).sort(([a],[b])=>a.localeCompare(b)).slice(-days).map(([date,d])=>{
         const known=data.since&&date>=data.since
         return {date,users:d.users||0,failed:d.failed||0,alert:known?d.alert||0:null,
-            sent:known?(d.alert||0)+(d.other||0):null,errors:known?d.errors||0:null}
+            top:known?d.top||0:null, sent:known?(d.alert||0)+(d.top||0)+(d.other||0):null,errors:known?d.errors||0:null}
     })
     const sum=k=>rows.reduce((s,r)=>s+(r[k]||0),0)
-    const sent=sum('sent'),alerts=sum('alert'),q=h.queue||{},res=h.resources
+    const sent=sum('sent'),alerts=sum('alert'),top=sum('top'),q=h.queue||{},res=h.resources
     const label='За '+days+' дн.'
     const latest=rows.slice().reverse()
     const system=[['PostgreSQL',h.database.status],...Object.entries(h.workers).map(([k,v])=>[({'metric-history':'История метрик','delivery':'Dispatcher','database-metrics':'Статистика БД','price-cleanup':'Очистка котировок','telegram':'Telegram'})[k]||k.replace('prices-','Котировки '),v.status])]
     const status=<article><div className="split"><h2>Состояние сервисов</h2>{tab===0&&<button className="link" onClick={()=>go(3)}>Подробнее <ArrowUpRight size={16}/></button>}</div>
         {system.map(([k,v])=><div className="row" key={k}>{k}<Status state={v}/></div>)}</article>
-    const daily=<Table title="Статистика по дням" cols={['Дата','Отправлено','Сигналы','Ошибки','Новые']} rows={latest.map(r=>[date(r.date),fmt(r.sent),fmt(r.alert),fmt(r.errors),fmt(r.users)])}/>
+    const daily=<Table title="Статистика по дням" cols={['Дата','Отправлено','Сигналы','Топ-5','Ошибки','Новые']} rows={latest.map(r=>[date(r.date),fmt(r.sent),fmt(r.alert),fmt(r.top),fmt(r.errors),fmt(r.users)])}/>
+    const types=[
+        ['Ценовые сигналы',alerts,'#286bf0'],
+        ['Ответы на /top',top,'#8554da'],
+        ['Другие сообщения',sent-alerts-top,'#20b59b']
+    ]
+    let offset=0
+    const segments=sent?types.map(([,count,color])=>{
+        const start=offset
+        offset+=count
+        return color+' '+start/sent*100+'% '+offset/sent*100+'%'
+    }).join(', '):null
     const ring=<article><h2>Типы сообщений</h2>
-        <div className="ring" style={{background:sent?'conic-gradient(#286bf0 '+alerts/sent*100+'%, #20b59b 0)':'#edf1f7'}}>
+        <div className="ring" style={{background:segments?'conic-gradient('+segments+')':'#edf1f7'}}>
             <div><strong>{fmt(sent)}</strong><small>отправлено</small></div></div>
-        {['Ценовые сигналы','Другие сообщения'].map((t,i)=><div className="legend" key={i}><i className={i?'mint':''}/>{t}<b>{fmt(i?sent-alerts:alerts)}</b></div>)}</article>
+        {types.map(([title,count,color])=><div className="legend" key={title}>
+            <i style={{background:color}}/>{title}<b>{fmt(count)}</b>
+        </div>)}
+        <small className="notice">Включены /top, /top_week и /top_month</small>
+    </article>
     const errors=data.errors.filter(e=>e.date>=rows[0].date).sort((a,b)=>b.date.localeCompare(a.date))
     if(tab===4)return <Gateway summary={data.incidents} now={Date.parse(h.time)/1000}/>
     if(tab===3)return <>

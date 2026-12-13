@@ -9,6 +9,7 @@ import tickerping.notification.deliverNext
 import tickerping.persistence.change
 import tickerping.persistence.rows
 import tickerping.persistence.transaction
+import tickerping.ranking.TopPeriod
 import tickerping.scheduler.jobs
 import tickerping.scheduler.loop
 import tickerping.telegram.command.CommandContext
@@ -25,10 +26,12 @@ internal fun java.sql.Connection.handleMessage(message: com.fasterxml.jackson.da
     val firstText = id != adminId && !text.startsWith("/") &&
         rows("select 1 from bot_users where telegram_id=?", id) { true }.isEmpty()
     if (id != adminId) recordActivity(message, text)
-    val reply = dispatch(CommandContext(id, adminId, text))
+    val context = CommandContext(id, adminId, text)
+    val reply = dispatch(context)
         ?: if (firstText) welcome(isAdmin = false) else return
+    val type = if (TopPeriod.entries.any { it.command == context.name }) "top" else "other"
     reply.chunked(4000).forEach {
-        change("insert into messages(body, chat_id) values (?, ?)", it, id)
+        change("insert into messages(body, chat_id, reply_type) values (?, ?, ?)", it, id, type)
     }
 }
 

@@ -7,7 +7,9 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import kotlin.test.*
+import tickerping.admin.dashboardData
 import tickerping.admin.registerDashboard
+import tickerping.telegram.handleMessage
 import tickerping.config.AdminConfig
 import tickerping.http.json
 import tickerping.notification.deliverNext
@@ -15,6 +17,24 @@ import tickerping.persistence.change
 import tickerping.persistence.transaction
 
 class DashboardTest : PostgresTest() {
+    @Test
+    fun rankingRepliesAreCountedOnceAfterSuccessfulDelivery() {
+        for (command in listOf("/top", "/top_week", "/top_month", "/top", "/help", "/top_fake")) {
+            val message = json.readTree("""{"chat":{"id":17,"type":"private"},"from":{"id":17},"text":"$command"}""")
+            transaction { handleMessage(message, 99) }
+        }
+        deliverNext { throw java.net.SocketTimeoutException() }
+        repeat(5) { deliverNext { } }
+        fun total(key: String) = json.readTree(json.writeValueAsBytes(dashboardData()))["days"].sumOf { it.path(key).asInt() }
+        assertEquals(3, total("top"))
+        assertEquals(2, total("other"))
+        assertEquals(1, total("errors"))
+        transaction { change("update message_delivery set next_attempt_at=now()") }
+        deliverNext { }
+        assertEquals(4, total("top"))
+        assertTrue(messages().isEmpty())
+    }
+
     @Test
     fun protectedStatsCountAttemptsWithoutPersonalData() {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)

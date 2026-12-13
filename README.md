@@ -40,7 +40,7 @@ The separate React client lives in `dashboard/`. Build it with `npm ci --prefix 
 
 Keep the application port private. Use a TLS reverse proxy for remote access. The [example nginx configuration](dashboard/nginx.conf.example) assumes an existing certificate and exposes only dashboard routes and ACME challenges. Configure automatic renewal and reload nginx after renewal. The browser refreshes the snapshot every minute.
 
-Charts use Moscow calendar days including today. New users come from bot_users and exclude the administrator. Active users are measured over the previous 24 hours. Successful Telegram API sends are counted by the JVM dispatcher when removing a message from the queue. Failed attempts include retries. The daily aggregates contain no message text or chat IDs. Direct Python gateway responses are excluded. Earlier deliveries cannot be reconstructed, so the timeline starts at the first recorded attempt. Queue, market and resource metrics describe current state.
+Charts use Moscow calendar days including today. New users come from bot_users and exclude the administrator. Active users are measured over the previous 24 hours. Successful Telegram API sends are counted by the JVM dispatcher when removing a message from the queue. Replies to /top, /top_week and /top_month share the top category, including cache hits and empty rankings. Older replies remain under other messages. Failed attempts include retries. The daily aggregates contain no message text or chat IDs. Direct Python gateway responses are excluded. Earlier deliveries cannot be reconstructed, so the timeline starts at the first recorded attempt. Queue, market and resource metrics describe current state.
 
 ### Gateway incident summary
 

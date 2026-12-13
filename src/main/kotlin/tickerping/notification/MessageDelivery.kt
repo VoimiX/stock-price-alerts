@@ -60,8 +60,8 @@ internal fun deliverNext(send: (OutgoingMessage) -> Unit) {
     }
     transaction {
         finishAnswer(message.id, delivered = true)
-        if (change("delete from messages where id=?", message.id) == 1) {
-            countDelivery(if (message.content.ticker != null) "alert" else "other")
-        }
+        rows("""delete from messages where id=?
+            returning case when stock_id is not null then 'alert' else reply_type end""",
+            message.id) { it.getString(1) }.singleOrNull()?.let { countDelivery(it) }
     }
 }

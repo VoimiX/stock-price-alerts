@@ -55,7 +55,6 @@ select{font-size:13px;padding:7px 9px}
 .ring strong{margin:0}
 .legend{margin-top:11px;font-size:13px}
 .legend i,.status i{width:9px;height:9px;border-radius:100%;background:#286bf0}
-.legend .mint{background:#20b59b}
 .legend b,.row b,.row .status{margin-left:auto}
 .row{min-height:45px;padding:9px 0;border-bottom:1px solid #eef2f8}
 .row:last-child{border:0;padding-bottom:0}

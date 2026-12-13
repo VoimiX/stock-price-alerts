@@ -68,7 +68,7 @@ internal fun dashboardData(): Map<String, Any?> {
             val outcome = it.getString(2)
             val total = it.getLong(3)
             val bucket = days.getValue(day)
-            if (outcome == "alert" || outcome == "other") {
+            if (outcome == "alert" || outcome == "top" || outcome == "other") {
                 bucket[outcome] = total
                 null
             } else {
