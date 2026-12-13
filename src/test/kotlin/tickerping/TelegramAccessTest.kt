@@ -45,6 +45,40 @@ class TelegramAccessTest : PostgresTest() {
     }
 
     @Test
+    fun welcomeExamplesFollowCurrentWatchList() {
+        tickerping.market.syncStockLists()
+        receive("/start")
+        val welcome = next(guest)
+        assertContains(welcome, "ликвидные акции из первого котировального списка Мосбиржи")
+        assertContains(welcome, "Сбербанк (SBER), Газпром (GAZP), Лукойл (LKOH), Яндекс (YDEX)")
+        assertEquals(1, welcome.split("/list").size - 1)
+        transaction { change("delete from watches where symbol=?", symbol) }
+        receive("/start")
+        assertFalse("(SBER)" in next(guest))
+    }
+
+    @Test
+    fun watchListExplainsDailyAndCustomRules() {
+        receive("/list")
+        assertEquals("Список пуст.", next(guest))
+        watch()
+        watch("MOEX:GAZP")
+        receive("/list")
+        val daily = next(guest)
+        assertContains(daily, "за последние 24 часа")
+        assertContains(daily, "вырастет или упадёт больше чем на 2%")
+        assertContains(daily, "MOEX: GAZP, SBER")
+        assertContains(daily, "не меньше 5 минут")
+        assertContains(daily, "от цены в этом сигнале")
+        receive("/watch MOEX:SBER 7d 4,5", admin)
+        next(admin)
+        receive("/list")
+        val mixed = next(guest)
+        assertContains(mixed, "2% за последние 24 часа")
+        assertContains(mixed, "4,5% за последние 7 дней")
+    }
+
+    @Test
     fun publicCommandsReplyOnlyToCaller() {
         watch()
         for (command in listOf("/start", "/help", "/list", "/status", "/top", "/top_week", "/top_month")) {

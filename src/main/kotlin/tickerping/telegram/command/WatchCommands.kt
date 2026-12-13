@@ -1,6 +1,7 @@
 package tickerping.telegram.command
 
 import java.sql.Connection
+import tickerping.alert.MIN_INTERVAL_SECONDS
 import tickerping.config.defaultDailyThreshold
 import tickerping.market.Market
 import tickerping.persistence.change
@@ -8,7 +9,8 @@ import tickerping.persistence.rows
 import tickerping.ranking.topCache
 
 private data class ListedWatch(val symbol: String, val days: Int, val threshold: String) {
-    val settings get() = "$days сут. · ±${threshold.replace('.', ',')}%"
+    val period get() = if (days == 1) "24 часа" else "$days дней"
+    val percent get() = threshold.replace('.', ',') + "%"
 }
 
 internal fun Connection.watchList(): String {
@@ -25,15 +27,21 @@ internal fun Connection.watchList(): String {
 }
 
 private fun formatWatchList(rules: List<ListedWatch>): String {
-    val first = rules.firstOrNull() ?: return "Список пуст."
-    if (rules.any { it.days != first.days || it.threshold != first.threshold }) {
-        return rules.joinToString("\n") { "${it.symbol} · ${it.settings}" }
-    }
-    val tickers = rules.groupBy { it.symbol.substringBefore(':') }
-        .entries.joinToString("\n") { (market, watches) ->
-            "$market: " + watches.joinToString(", ") { it.symbol.substringAfter(':') }
-        }
-    return "${first.settings}\n$tickers"
+    if (rules.isEmpty()) return "Список пуст."
+    val groups = rules.groupBy { it.days to it.threshold }
+    val explanation = "Между котировками должно пройти не меньше ${MIN_INTERVAL_SECONDS / 60} минут. " +
+        "Пока последний сигнал по акции попадает в указанный период, считаю изменение от цены в этом сигнале."
+    return groups.values.joinToString("\n\n") { group ->
+        val rule = group.first()
+        val title = if (groups.size == 1)
+            "🔔 Пришлю уведомление, если за последние ${rule.period} цена акции вырастет или упадёт больше чем на ${rule.percent}."
+        else "🔔 Рост или падение больше чем на ${rule.percent} за последние ${rule.period}"
+        val tickers = group.groupBy { it.symbol.substringBefore(':') }
+            .entries.joinToString("\n") { (market, watches) ->
+                "$market: " + watches.joinToString(", ") { it.symbol.substringAfter(':') }
+            }
+        "$title\n\n$tickers"
+    } + "\n\n$explanation"
 }
 
 internal fun Connection.editWatch(input: String, remove: Boolean): String {
