@@ -1,9 +1,10 @@
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
+import os
 import tempfile
 from pathlib import Path
 import unittest
 
-from gateway import Gateway, TelegramError
+from gateway import Gateway, TelegramError, send_to_jvm
 from incidents import Incidents
 from test_gateway import message
 
@@ -22,6 +23,7 @@ class HistoryTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.offset = Path(tmp.name) / "offset"
+        self.marker = self.offset.with_name("maintenance")
         self.now = 1800000000
         self.batch = []
         self.ready = False
@@ -30,7 +32,7 @@ class HistoryTests(unittest.TestCase):
         self.start()
 
     def start(self):
-        self.h = Incidents(self.offset.with_name("test.db"), "secret", lambda: self.now)
+        self.h = Incidents(self.offset.with_name("test.db"), "secret", lambda: self.now, self.marker)
         self.addCleanup(self.h.db.close)
         self.bot = Gateway(self.telegram, lambda _: self.error or self.ready, self.offset, self.h, 77)
 
@@ -99,8 +101,72 @@ class HistoryTests(unittest.TestCase):
         self.assertIn("Запросов: 1 · Заглушек отправлено: 1", self.h.report())
         self.assertIn("Ошибок отправки: 1", self.h.report())
 
+    def mark_deployment(self):
+        self.marker.touch()
+        os.utime(self.marker, (self.now, self.now))
+
+    def test_short_idle_outage_is_only_in_history(self):
+        self.h.failure("ConnectionRefused")
+        self.now += 13
+        self.h.success()
+        self.start()
+        self.bot.notify()
+        self.assertFalse(self.sent)
+        self.assertIn("00:00:13", self.h.detail(1))
+        self.h.failure("Timeout")
+        self.now += 30
+        self.h.success()
+        self.bot.notify()
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("#2", self.sent[0]["text"])
+
+    def test_planned_outage_survives_restart_and_marker_removal(self):
+        self.mark_deployment()
+        self.h.failure("ConnectionRefused")
+        self.marker.unlink()
+        self.start()
+        self.now += 60
+        self.h.success()
+        self.bot.notify()
+        self.assertFalse(self.sent)
+        self.assertIn("Плановое обслуживание", self.h.report())
+
+    def test_planned_outage_overrun_and_stale_marker(self):
+        self.mark_deployment()
+        self.h.failure("Timeout")
+        self.now += 300
+        self.h.success()
+        self.bot.notify()
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("вышел за пределы", self.sent[0]["text"])
+        self.h.failure("Timeout")
+        self.assertNotIn("обслуживание", self.h.report("2"))
+
+    def test_affected_user_overrides_both_filters(self):
+        self.mark_deployment()
+        self.batch = [item(7, 42)]
+        self.bot.poll()
+        self.ready = True
+        self.now += 2
+        self.bot.poll()
+        self.assertEqual([x["chat_id"] for x in self.sent], [42, 77])
+        self.assertIn("Заглушек отправлено: 1", self.sent[-1]["text"])
+
+    @patch("gateway.http.client.HTTPConnection")
+    def test_first_probe_reason_is_safe_and_specific(self, connection):
+        self.bot.backend = lambda update: send_to_jvm("private-key", update)
+        connection.return_value.getresponse.side_effect = [
+            ConnectionRefusedError("private-key"), TimeoutError("private-key"), Mock(status=503)]
+        for reason in ("ConnectionRefused", "Timeout", "HTTP 503"):
+            self.bot.heartbeat()
+            report = self.h.report()
+            self.assertIn("Причина: " + reason, report)
+            self.assertNotIn("private-key", report)
+            self.h.success()
+
     def test_recovery_report_retry_after_restart(self):
-        self.h.failure("JVM")
+        self.h.failure("Timeout")
+        self.now += 30
         self.h.success()
         self.bot.telegram = Mock(side_effect=TelegramError(429))
         self.bot.notify()

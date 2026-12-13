@@ -46,9 +46,15 @@ Upgrade the JVM before enabling the parallel gateway. Older JVM versions use a s
 
 The JVM checks a four-second deadline before committing. The gateway uses a six-second socket timeout. On failure it replies directly to private text messages or buttons. An acknowledged fallback advances a local offset in /var/lib/tickerping-gateway, so the command is not scheduled for later execution. Membership events during outages may be missed. If a commit succeeds but its acknowledgement is lost, the user may get both a reply and an outage notice. The gateway cannot guarantee delivery during host, network or Telegram outages, or detect a crash after a successful acknowledgement.
 
-The gateway handles the private admin command /incidents independently of the JVM. Use /incidents 1 to inspect a specific outage. The gateway adds the command to the admin menu and sends a recovery summary automatically. The history in StateDirectory/incidents.sqlite3 records UTC timestamps, update IDs, per-incident keyed user hashes, confirmed fallback responses and failed send attempts. No message bodies or raw chat IDs are stored in the incident database.
+The gateway handles the private admin command /incidents independently of the JVM. Use /incidents 1 to inspect a specific outage. The gateway adds the command to the admin menu and sends a recovery summary according to the policy below. The history in StateDirectory/incidents.sqlite3 records UTC timestamps, update IDs, per-incident keyed user hashes, confirmed fallback responses and failed send attempts. No message bodies or raw chat IDs are stored in the incident database.
 
 The first failed probe or request starts an incident. Empty polls and admin reports do not count as fallback requests. Incident tracking starts independently of the circuit breaker. A successful forwarded request also confirms availability. The first successful user request is recorded separately from probe recovery. It means the backend acknowledged the update, not that the recipient read a message. The report shows times in Moscow time.
+
+### Recovery notifications and planned deployments
+
+All incidents remain available in /incidents. After recovery, the admin receives a summary if any user request needed a fallback (including a failed send), or an unplanned outage lasted at least 30 seconds. The first failure is recorded as ConnectionRefused, Timeout, an HTTP status or an exception class. Existing incidents keep their original reason.
+
+For a planned deployment, run `sudo touch /run/tickerping-maintenance` immediately before restarting the JVM. After the gateway confirms recovery, run `sudo unlink /run/tickerping-maintenance`. This marker applies to new incidents only and expires automatically after five minutes. Each incident retains its original deadline across gateway restarts. A planned outage with no affected requests stays silent unless recovery reaches or exceeds that deadline. Probes and user replies continue throughout maintenance.
 
 ### Backend circuit breaker
 

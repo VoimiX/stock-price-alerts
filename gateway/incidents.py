@@ -1,10 +1,14 @@
 """Local outage history. All timestamps are Unix seconds, displayed in Moscow time."""
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 import hashlib
 import hmac
 import sqlite3
 import time
 
+MIN_REPORT_SECONDS = 30
+MAINTENANCE_SECONDS = 300
+MAINTENANCE_MARKER = Path("/run/tickerping-maintenance")
 MSK = timezone(timedelta(hours=3))
 
 
@@ -19,7 +23,8 @@ def duration(start, end):
 
 
 class Incidents:
-    def __init__(self, path, key, clock=time.time):
+    def __init__(self, path, key, clock=time.time, marker=MAINTENANCE_MARKER):
+        self.marker = marker
         self.clock = clock
         self.key = key.encode()
         self.db = sqlite3.connect(path, timeout=1)
@@ -46,6 +51,19 @@ class Incidents:
             create index if not exists by_incident on requests(incident);
         """)
 
+        # Upgrade existing gateway databases without changing historical reports.
+        columns = {row["name"] for row in self.db.execute("pragma table_info(incidents)")}
+        if "maintenance_until" not in columns:
+            self.db.execute("alter table incidents add column maintenance_until integer")
+
+    def maintenance_until(self, started):
+        try:
+            since = int(self.marker.stat().st_mtime)
+        except OSError:
+            return None
+        until = since + MAINTENANCE_SECONDS
+        return until if since <= started < until else None
+
     def now(self):
         return int(self.clock())
 
@@ -56,8 +74,9 @@ class Incidents:
     def failure(self, reason, started=None, note=None):
         with self.db:
             if self.current() is None:
-                self.db.execute("insert into incidents(started,reason,prior_note) values (?,?,?)",
-                                (started if started is not None else self.now(), reason, note))
+                start = self.now() if started is None else started
+                self.db.execute("""insert into incidents(started,reason,prior_note,maintenance_until)
+                    values (?,?,?,?)""", (start, reason, note, self.maintenance_until(start)))
 
     def success(self, user_request=False):
         now = self.now()
@@ -82,8 +101,13 @@ class Incidents:
                 self.db.execute("update requests set errors=errors+1 where update_id=?", (number,))
 
     def unreported(self):
-        row = self.db.execute("""select id from incidents where recovered is not null
-            and notified is null order by id limit 1""").fetchone()
+        # A failed Telegram delivery also counts as user impact.
+        row = self.db.execute("""select i.id from incidents i
+            where i.recovered is not null and i.notified is null
+              and (exists (select 1 from requests r where r.incident=i.id)
+                   or (i.maintenance_until is null and i.recovered-i.started >= ?)
+                   or i.recovered >= i.maintenance_until)
+            order by i.id limit 1""", (MIN_REPORT_SECONDS,)).fetchone()
         return row[0] if row else None
 
     def reported(self, number):
@@ -104,6 +128,10 @@ class Incidents:
                  f"Причина: {row['reason']}", f"Простой: {duration(row['started'], end)}",
                  f"Восстановление: {stamp(row['recovered'])}",
                  f"Первый принятый запрос после сбоя: {stamp(row['first_success'])}"]
+        if row["maintenance_until"] is not None:
+            lines.append(f"Плановое обслуживание до {stamp(row['maintenance_until'])}")
+            if end >= row["maintenance_until"]:
+                lines.append("Сбой вышел за пределы окна обслуживания")
         if row["prior_note"]:
             lines.extend(["", row["prior_note"], "Далее только точный учёт:"])
         lines.extend(["", f"Первый запрос: {stamp(first)}", f"Первая заглушка: {stamp(sent)}",

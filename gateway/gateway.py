@@ -68,7 +68,12 @@ def forward(secret, update, port=8080, failed=None):
         return True
     except (OSError, http.client.HTTPException) as error:
         if failed:
-            failed(type(error).__name__)
+            if isinstance(error, ConnectionRefusedError):
+                failed("ConnectionRefused")
+            elif isinstance(error, TimeoutError):
+                failed("Timeout")
+            else:
+                failed(type(error).__name__)
         else:
             logging.warning("Backend unavailable: %s", type(error).__name__)
         return False
@@ -187,7 +192,7 @@ class Gateway:
         recovering = self.circuit.failures or (self.history and self.history.current())
         outcome = self.backend(None)
         if outcome is not True:
-            reason = outcome if isinstance(outcome, str) else "JVM"
+            reason = outcome if isinstance(outcome, str) else "BackendUnavailable"
             self.circuit.failure()
             if self.history:
                 self.history.failure(reason)
@@ -287,9 +292,9 @@ class Gateway:
                 self.circuit.failure()
                 if self.circuit.open:
                     self.generation += 1
-        self.respond(update, received, accepted, current, outcome if isinstance(outcome, str) else "JVM")
+        self.respond(update, received, accepted, current, outcome if isinstance(outcome, str) else "BackendUnavailable")
 
-    def respond(self, update, received, accepted, current=True, reason="JVM"):
+    def respond(self, update, received, accepted, current=True, reason="CircuitOpen"):
         number = update["update_id"]
         user = private_sender(update)
         if self.history:
@@ -344,7 +349,7 @@ def send_to_jvm(secret, update):
     errors = []
     if forward(secret, update, failed=errors.append):
         return True
-    return errors[0] if errors else "JVM"
+    return errors[0] if errors else "BackendUnavailable"
 
 
 def main():
