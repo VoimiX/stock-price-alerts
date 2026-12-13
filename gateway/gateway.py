@@ -128,6 +128,32 @@ class Gateway:
         self.report_at = 0
         self.limiter = limiter or TokenBuckets()
 
+        self.started = int(time.time())
+        self.rejected = self.calls = self.accepted = 0
+        self.elapsed = 0.0
+        self.publish = lambda: None
+
+    def snapshot(self):
+        busy = set(self.running.values())
+        waiting = ordered = 0
+        for n, (_, key, _, _) in self.window.items():
+            if n in self.running or n in self.finished:
+                continue
+            if key in busy:
+                ordered += 1
+            else:
+                waiting += 1
+                busy.add(key)
+        return {"started": self.started, "open": int(self.circuit.open),
+                "busy": len(self.running), "workers": WORKERS, "waiting": waiting, "ordered": ordered,
+                "capacity": WINDOW - WORKERS, "rejected": self.rejected,
+                "calls": self.calls, "accepted": self.accepted, "elapsedMs": round(self.elapsed * 1000, 3)}
+
+    def timed_forward(self, update):
+        start = time.perf_counter()
+        outcome = self.backend(update)
+        return outcome, time.perf_counter() - start
+
     def sync_menu(self):
         scope = {"type": "chat", "chat_id": self.admin}
         try:
@@ -251,6 +277,8 @@ class Gateway:
             event = update.get("callback_query") or update.get("my_chat_member") or update.get("message", {})
             key = event.get("from", {}).get("id") or event.get("chat", {}).get("id")
             blocked = self.limiter.take(user) if user and number not in self.finished else None
+            if blocked:
+                self.rejected += 1
             self.window[number] = (update, key, blocked, self.history.now() if self.history else 0)
 
     def dispatch(self):
@@ -273,7 +301,7 @@ class Gateway:
                 break
             busy.add(key)
             self.running[number] = key
-            job = self.pool.submit(self.backend, update)
+            job = self.pool.submit(self.timed_forward, update)
             generation = self.generation
             job.add_done_callback(lambda future, n=number, g=generation: self.results.put((n, g, future)))
 
@@ -281,7 +309,10 @@ class Gateway:
         number, generation, job = result
         del self.running[number]
         update, _, _, received = self.window[number]
-        outcome = job.result()
+        outcome, duration = job.result()
+        self.calls += 1
+        self.accepted += int(outcome is True)
+        self.elapsed += duration
         accepted = outcome is True
         # A late response from a previous generation cannot close an open circuit.
         current = generation == self.generation
@@ -332,6 +363,7 @@ class Gateway:
             if self.circuit.due:
                 self.heartbeat()
             self.dispatch()
+            self.publish()
             if not self.running:
                 break
             # While a slow request runs, admit new users without acknowledging unfinished IDs.
@@ -364,6 +396,23 @@ def main():
     gateway = Gateway(lambda method, data: api(token, method, data),
                       lambda update: send_to_jvm(secret, update),
                       path, admin=admin, limiter=TokenBuckets.from_env(os.environ))
+    summary_dir = os.environ.get("TICKERPING_REPORT_DIR")
+    next_summary = 0
+    retry_summary = 0
+
+    def publish(idle=False):
+        nonlocal next_summary, retry_summary
+        now = time.monotonic()
+        if not summary_dir or not gateway.history or now < retry_summary or (not idle and now < next_summary):
+            return
+        try:
+            gateway.history.export_summary(Path(summary_dir) / "incidents.json", "tickerping-report", gateway.snapshot())
+            next_summary = now + 1
+        except (KeyError, OSError, sqlite3.Error) as error:
+            logging.warning("Dashboard summary unavailable: %s", type(error).__name__)
+            retry_summary = now + 60
+
+    gateway.publish = publish
     retry_history = 0
     menu_at = 0
     while True:
@@ -371,6 +420,7 @@ def main():
             now = time.monotonic()
             if not gateway.history and now >= retry_history:
                 gateway.history = Incidents(path.with_name("incidents.sqlite3"), secret)
+            publish(idle=True)
             if now >= menu_at:
                 gateway.sync_menu()
                 menu_at = now + 3600

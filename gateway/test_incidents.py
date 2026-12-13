@@ -41,6 +41,25 @@ class HistoryTests(unittest.TestCase):
             return [u for u in self.batch if u["update_id"] >= data["offset"]]
         self.sent.append(data)
 
+    def test_windowed_availability_and_gateway_counters(self):
+        start = self.now
+        self.h.failure("Timeout")
+        self.now += 100
+        self.h.success()
+        self.now += 30 * 86400 - 50
+        self.h.failure("HTTP 503")
+        self.now += 10
+        self.assertEqual(self.h.availability(self.now), {"since": start + 60, "downtime": 50})
+        self.ready = True
+        self.batch = [item(1), item(2), item(3, 42)]
+        samples = []
+        self.bot.publish = lambda: samples.append(self.bot.snapshot())
+        self.bot.poll()
+        self.assertEqual((samples[0]["busy"], samples[0]["ordered"], samples[0]["waiting"]), (2, 1, 0))
+        self.assertEqual(self.bot.snapshot()["accepted"], 3)
+        self.bot.poll()
+        self.assertEqual(self.bot.snapshot()["calls"], 3)
+
     def test_idle_heartbeat_and_recovery_with_db_down(self):
         self.bot.poll()
         self.assertIn("Запросов: 0", self.h.report())
@@ -80,6 +99,22 @@ class HistoryTests(unittest.TestCase):
         self.assertIn("Предыдущие", self.h.report())
         self.assertIn("Запросов: 3", self.h.report("1"))
         self.assertIn("Запросов: 1", self.h.report("2"))
+
+    def test_dashboard_export_limits_rows_and_excludes_private_data(self):
+        import json
+        for i in range(12):
+            self.h.failure("Timeout", note="private note")
+            self.h.request(i, 123456, self.now)
+            self.h.outcome(i, True)
+            if i < 11:
+                self.h.success()
+        path = self.offset.with_name("summary.json")
+        self.h.export_summary(path)
+        items = json.loads(path.read_text())["items"]
+        self.assertEqual([x["id"] for x in items], list(range(12, 2, -1)))
+        self.assertEqual(set(items[0]), {"id","started","recovered","planned","reason","sent"})
+        self.assertIsNone(items[0]["recovered"])
+        self.assertEqual(items[0]["sent"], 1)
 
     def test_admin_private_only(self):
         self.h.failure("timeout")

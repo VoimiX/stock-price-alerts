@@ -2,7 +2,7 @@
 
 TickerPing is a personal Telegram bot that tracks stock prices and sends alerts when prices move beyond your thresholds. It runs on Kotlin/JVM and PostgreSQL. It uses one-minute closing prices from the Moscow Exchange (MOEX, TQBR board) and delayed Alpaca SIP data for US stocks on Nasdaq and NYSE.
 
-Anyone can use `/start`, `/help`, `/list`, `/status`, `/top`, `/top_week` and `/top_month` in a private chat. The watchlist and thresholds are public. Set `TELEGRAM_CHAT_ID` to the positive ID of your private admin chat. Only this account can use `/user_stats`, `/inbox`, `/reply`, `/watch`, `/remove`, `/health` and `/errors` and receive automatic alerts. Group messages are ignored. The bot replies in Russian.
+Anyone can use `/start`, `/help`, `/list`, `/status`, `/top`, `/top_week` and `/top_month` in a private chat. The watchlist and thresholds are public. Set `TELEGRAM_CHAT_ID` to the positive ID of your private admin chat. Only this account can use `/user_stats`, `/inbox`, `/reply`, `/watch`, `/remove`, `/health` and `/errors` and receive operational notices. The administrator and every registered private user who has not blocked the bot receive all new price alerts. Each recipient has an independent delivery record. Send /start to see the welcome message and ranking shortcuts. Group messages are ignored. The bot replies in Russian.
 
 ## Quick start
 
@@ -33,6 +33,18 @@ MOEX is enabled by default. To enable both markets, set `ENABLED_MARKETS=MOEX,US
 ## PostgreSQL schema
 
 TickerPing uses the `tp` schema. On upgrade, stop older instances before starting this version. The startup transaction moves existing TickerPing tables from `public` to `tp` with their indexes and owned sequences. The database role needs permission to create the schema and must own the tables. For manual queries use `tp.prices` or set the search path to `tp`.
+
+## Admin dashboard
+
+The separate React client lives in `dashboard/`. Build it with `npm ci --prefix dashboard` and `npm run build --prefix dashboard` before running Gradle. Docker builds the client automatically. The JVM serves the bundled UI at `/admin/` and a read-only JSON snapshot at `GET /admin/api/stats`. Both require HTTP Basic authentication. Set `ADMIN_USER` and `ADMIN_PASSWORD` through the service environment. Leave both unset to disable the dashboard. Never store credentials in the client or commit environment files.
+
+Keep the application port private. Use a TLS reverse proxy for remote access. The [example nginx configuration](dashboard/nginx.conf.example) assumes an existing certificate and exposes only dashboard routes and ACME challenges. Configure automatic renewal and reload nginx after renewal. The browser refreshes the snapshot every minute.
+
+Charts use Moscow calendar days including today. New users come from bot_users and exclude the administrator. Active users are measured over the previous 24 hours. Successful Telegram API sends are counted by the JVM dispatcher when removing a message from the queue. Failed attempts include retries. The daily aggregates contain no message text or chat IDs. Direct Python gateway responses are excluded. Earlier deliveries cannot be reconstructed, so the timeline starts at the first recorded attempt. Queue, market and resource metrics describe current state.
+
+### Gateway incident summary
+
+The System tab displays up to ten recent incidents from the gateway. On Linux, create a dedicated system group named `tickerping-report`. Install `gateway/dashboard-gateway.conf` as `/etc/systemd/system/tickerping-gateway.service.d/report.conf` and `gateway/dashboard-jvm.conf` as `/etc/systemd/system/tickerping.service.d/report.conf`. Reload systemd and restart both units. The gateway atomically publishes a group-readable snapshot at `/run/tickerping-report/incidents.json` between polling cycles. The JVM reads only that summary. It needs no access to the gateway database. The dashboard flags snapshots older than 90 seconds. If the JVM itself is offline, use the Telegram admin command `/incidents`.
 
 ## Optional Telegram gateway on a single Linux host
 

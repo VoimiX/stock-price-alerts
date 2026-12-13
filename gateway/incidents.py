@@ -2,6 +2,8 @@
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import hashlib
+import json
+import os
 import hmac
 import sqlite3
 import time
@@ -55,6 +57,23 @@ class Incidents:
         columns = {row["name"] for row in self.db.execute("pragma table_info(incidents)")}
         if "maintenance_until" not in columns:
             self.db.execute("alter table incidents add column maintenance_until integer")
+
+        with self.db:
+            self.db.execute("create table if not exists observation(id integer primary key, since integer not null)")
+            self.db.execute("insert or ignore into observation select 1,coalesce(min(started),?) from incidents", (self.now(),))
+
+    def availability(self, now):
+        since = max(now - 30 * 86400, self.db.execute("select since from observation where id=1").fetchone()[0])
+        # Include maintenance and ongoing outages. Merge overlapping late failures.
+        end = since
+        down = 0
+        for start, recovered in self.db.execute("""
+                select started, recovered from incidents
+                where started < ? and (recovered is null or recovered > ?) order by started""", (now, since)):
+            until = min(now, recovered if recovered is not None else now)
+            down += max(0, until - max(start, end))
+            end = max(end, until)
+        return {"since": since, "downtime": down}
 
     def maintenance_until(self, started):
         try:
@@ -113,6 +132,22 @@ class Incidents:
     def reported(self, number):
         with self.db:
             self.db.execute("update incidents set notified=? where id=?", (self.now(), number))
+
+    def export_summary(self, path, group=None, metrics=None):
+        rows = self.db.execute("""select i.id, i.started, i.recovered, i.reason,
+            i.maintenance_until is not null as planned,
+            (select count(sent) from requests where incident=i.id) as sent
+            from incidents i order by i.id desc limit 10""")
+        summary = {"asOf": self.now(), "items": [dict(row) for row in rows]}
+        if metrics is not None:
+            summary["gateway"] = {**metrics, **self.availability(summary["asOf"])}
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(summary), encoding="utf-8")
+        if group is not None:
+            import grp
+            os.chown(tmp, -1, grp.getgrnam(group).gr_gid)
+            tmp.chmod(0o640)
+        tmp.replace(path)
 
     def detail(self, number):
         row = self.db.execute("select * from incidents where id=?", (number,)).fetchone()

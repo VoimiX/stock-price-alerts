@@ -17,18 +17,24 @@ import tickerping.telegram.showInbox
 import tickerping.telegram.submitFeedback
 import tickerping.telegram.userStats
 
-private fun welcome(isAdmin: Boolean): String {
+internal fun welcome(isAdmin: Boolean): String {
     val market = if (Market.enabled == setOf(Market.MOEX)) "акциями Московской биржи" else "акциями"
     val feedback = if (isAdmin) "Отзывы пользователей — /inbox. Выбрать отзыв и ответить — /reply."
         else "Есть вопрос или идея? Напиши через /feedback. Ответ придёт сюда."
-    return """Привет! Я TickerPing 🤑
-Помогаю следить за $market.
+    return """Привет! Я TickerPing 👋
+Слежу за $market и показываю, какие бумаги сильнее всего выросли и упали.
 
-📈 Кто вырос и кто упал за сутки? Посмотри /top.
-За неделю — /top_week, за месяц — /top_month.
+🔔 Когда цена вырастет или упадёт больше чем на заданный порог, я пришлю уведомление сюда. По умолчанию порог — $defaultDailyThreshold% за последние 24 часа.
 
-🎰 Какие акции я отслеживаю? Открой /list.
-В /status можно проверить, когда обновились котировки.
+📈 Пока ждёшь первый сигнал, нажми /top и посмотри топ-5 по росту и падению за последние 24 часа.
+
+/top_week — за 7 дней
+/top_month — за 30 дней
+
+В рейтинги попадают акции с изменением цены от 1%. Нажми на тикер, чтобы открыть график.
+
+📋 /list — какие акции я отслеживаю
+🕒 /status — когда обновились котировки
 
 💬 $feedback
 

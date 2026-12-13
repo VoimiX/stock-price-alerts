@@ -6,6 +6,7 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import tickerping.config.appConfig
+import tickerping.admin.registerDashboard
 import tickerping.health.HealthState
 import tickerping.health.LinuxMetrics
 import tickerping.health.healthReport
@@ -30,6 +31,7 @@ fun main() {
         4, 4, 0, TimeUnit.SECONDS, ArrayBlockingQueue(16), ThreadPoolExecutor.CallerRunsPolicy()
     )
     server.executor = httpWorkers
+    config.admin?.let { registerDashboard(server, it) }
     server.createContext("/health") { exchange ->
         val report = healthReport()
         val healthy = report["status"] != HealthState.DOWN
@@ -59,6 +61,7 @@ fun main() {
         startPriceCleanup()
         startDatabaseMetrics()
         LinuxMetrics.start()
+        if (config.admin != null) tickerping.health.startMetricHistory()
         config.telegram?.let {
             registerGateway(server, it)
             startTelegram(it)

@@ -4,3 +4,7 @@ build
 .env
 bot-token.env
 logs/
+
+dashboard/node_modules/
+src/main/resources/admin/
+.dashboard.env

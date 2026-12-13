@@ -41,7 +41,7 @@ internal fun registerGateway(
                 it.responseHeaders.set("Cache-Control", "no-store")
                 it.sendResponseHeaders(status, -1)
             }
-        }
+        }.filters.add(tickerping.health.ApiTiming)
     }
 
     endpoint("GET", "/ready") {

@@ -14,6 +14,7 @@ import tickerping.scheduler.loop
 import tickerping.telegram.command.CommandContext
 import tickerping.telegram.command.dispatch
 import tickerping.telegram.command.menu
+import tickerping.telegram.command.welcome
 
 internal fun java.sql.Connection.handleMessage(message: com.fasterxml.jackson.databind.JsonNode, adminId: Long) {
     val chat = message.path("chat")
@@ -21,8 +22,11 @@ internal fun java.sql.Connection.handleMessage(message: com.fasterxml.jackson.da
     if (chat.path("type").asText() != "private" || id <= 0 || message.path("from").path("id").asLong() != id) return
     val text = message.path("text").textValue()?.trim() ?: return
     if (text.isEmpty() || message.path("from").path("is_bot").asBoolean()) return
+    val firstText = id != adminId && !text.startsWith("/") &&
+        rows("select 1 from bot_users where telegram_id=?", id) { true }.isEmpty()
     if (id != adminId) recordActivity(message, text)
-    val reply = dispatch(CommandContext(id, adminId, text)) ?: return
+    val reply = dispatch(CommandContext(id, adminId, text))
+        ?: if (firstText) welcome(isAdmin = false) else return
     reply.chunked(4000).forEach {
         change("insert into messages(body, chat_id) values (?, ?)", it, id)
     }

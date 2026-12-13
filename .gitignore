@@ -7,3 +7,7 @@ logs/
 gateway/__pycache__/
 gateway.env
 gateway/*.sqlite3*
+
+dashboard/node_modules/
+src/main/resources/admin/
+.dashboard.env

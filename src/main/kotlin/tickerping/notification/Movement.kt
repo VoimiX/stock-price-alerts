@@ -6,6 +6,7 @@ import java.sql.Connection
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import tickerping.config.appConfig
 import tickerping.market.Market
 import tickerping.market.Quote
 import tickerping.persistence.change
@@ -35,5 +36,13 @@ internal fun Connection.enqueueMovement(stockId: Int, symbol: String, current: Q
     fun quote(price: BigDecimal) = price.toPlainString().replace('.', ',') + currency
     val move = "$arrow ${pct.toPlainString().replace('.', ',')}% за $duration"
     val prices = "${quote(reference.price)} (${start.format(timeFormat)}) → ${quote(current.price)} (${end.format(timeFormat)}) МСК"
-    change("insert into messages(stock_id, body) values (?, ?)", stockId, "$move\n$prices")
+    // One queue entry per recipient. The null chat is reserved for the configured administrator.
+    change("""insert into messages(stock_id, body, chat_id)
+        select ?, ?, recipient from (
+            select null::bigint as recipient
+            union all
+            select telegram_id from bot_users
+            where not is_blocked and telegram_id > 0 and telegram_id <> ?
+        ) audience order by recipient nulls first""",
+        stockId, "$move\n$prices", appConfig.telegram?.adminId ?: 0L)
 }

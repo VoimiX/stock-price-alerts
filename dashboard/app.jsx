@@ -1,0 +1,187 @@
+import {useState,useEffect,useRef} from 'react'
+import {createRoot} from 'react-dom/client'
+import {Activity,LayoutGrid,Send,Users,Server,RefreshCw,CalendarDays,Bell,TriangleAlert,Inbox,UserPlus,MessageSquare,ArrowUpRight,ChartNoAxesCombined,CheckCircle2,Database,Cpu,MemoryStick,Clock3} from 'lucide-react'
+import History from './History'
+import './app.css'
+
+const tabs = [['Обзор',LayoutGrid],['Сообщения',Send],['Аудитория',Users],['Система',Server],['Gateway',Activity]]
+const metrics = {sent:'Отправлено', users:'Новые пользователи', errors:'Ошибки отправки'}
+const fmt = n => n == null ? '—' : n.toLocaleString('ru-RU')
+const date = d => d.slice(5).split('-').reverse().join('.')
+const time = d => d ? new Date(d).toLocaleTimeString('ru-RU',{timeZone:'Europe/Moscow'}) : '—'
+const mb = n => n == null ? '—' : fmt(Math.round(n/1e6))+' МБ'
+function Card({icon:Icon,label,value,note,color='blue'}){
+    return <article className={'card '+color}><div className="label"><span><Icon size={18}/></span>{label}</div>
+        <strong>{fmt(value)}</strong><small>{note}</small></article>
+}
+function Chart({rows,metric,setMetric}){
+    const [focus,setFocus]=useState(null)
+    const max=Math.max(1,...rows.map(r=>r[metric]||0))
+    const step=Math.ceil(max/4)
+    const x=i=>i*100/(rows.length-1)
+    const y=n=>100-100*n/(4*step)
+    const points=rows.flatMap((r,i)=>r[metric]==null?[]:[[x(i),y(r[metric])]])
+    const color=metric==='users'?'#7654dc':metric==='errors'?'#e46846':'#2067eb'
+    const active=rows[focus]
+    return <article className="chart">
+        <div className="split"><h2>Динамика по дням</h2>{setMetric?<select aria-label="Показатель графика" value={metric} onChange={e=>setMetric(e.target.value)}>
+            {Object.entries(metrics).map(([k,t])=><option key={k} value={k}>{t}</option>)}</select>:<small>{metrics[metric]}</small>}</div>
+        <div className="plot" onPointerLeave={()=>setFocus(null)}>
+            {[0,1,2,3,4].map(i=><div key={i} className="gridline" style={{bottom:i*25+'%'}}><span>{fmt(i*step)}</span></div>)}
+            {points.length?<svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
+                <defs><linearGradient id="wash" x1="0" x2="0" y1="0" y2="1"><stop stopColor={color} stopOpacity=".23"/><stop offset="100%" stopColor={color} stopOpacity=".01"/></linearGradient></defs>
+                <polygon points={points[0][0]+',100 '+points.join(' ')+' 100,100'} fill="url(#wash)"/>
+                <polyline points={points.join(' ')} stroke={color} fill="none" strokeWidth="2.6" vectorEffect="non-scaling-stroke" strokeLinejoin="round"/>
+            </svg>:<div className="empty">Пока нет данных об отправках</div>}
+            {rows.map((r,i)=><button key={r.date} aria-label={date(r.date)+' '+fmt(r[metric])} className="hit"
+                onFocus={()=>setFocus(i)} onBlur={()=>setFocus(null)} onPointerEnter={()=>setFocus(i)} onClick={()=>setFocus(i)}
+                style={{left:x(i)+'%',width:100/(rows.length-1)+'%'}}>
+                {r[metric]!=null&&(rows.length<=7||i===rows.length-1||focus===i)&&<i style={{top:y(r[metric])+'%',borderColor:color}}/>}
+                {(i%Math.ceil(rows.length/6)===0&&i<rows.length-2||i===rows.length-1)&&<span>{date(r.date)}</span>}
+            </button>)}
+            {active&&<div className="tip" style={{left:Math.min(83,Math.max(17,x(focus)))+'%'}}>{date(active.date)} · {fmt(active[metric])}</div>}
+        </div>
+    </article>
+}
+function Table({title,cols,rows,empty='Нет данных'}){
+    return <article><h2>{title}</h2><div className="scroll"><table><thead><tr>{cols.map(c=><th key={c}>{c}</th>)}</tr></thead>
+        <tbody>{rows.map((row,i)=><tr key={i}>{row.map((v,j)=><td key={j} data-label={cols[j]}>{v}</td>)}</tr>)}</tbody></table>
+        {!rows.length&&<p className="quiet">{empty}</p>}</div></article>
+}
+function Status({state}){
+    return <span className={'status '+state}><i/>{({UP:'В норме',STARTING:'Запуск',DOWN:'Недоступен',DEGRADED:'Есть сбои'})[state]||'Нет данных'}</span>
+}
+const incidentTime = seconds => new Date(seconds*1000).toLocaleString('ru-RU',{
+    timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'
+})
+function Incidents({summary,now}){
+    const stale = summary && now-summary.asOf>90
+    const rows = (summary?.items||[]).map(i=>{
+        const duration=Math.max(0,(i.recovered??(stale?summary.asOf:now))-i.started)
+        const elapsed=[Math.floor(duration/3600), Math.floor(duration/60)%60,duration%60]
+            .map(n=>String(n).padStart(2,'0')).join(':')
+        return ['#'+i.id,incidentTime(i.started),i.planned?'Обслуживание · '+i.reason:i.reason,
+            elapsed,fmt(i.sent),i.recovered?incidentTime(i.recovered):<b className="ongoing">Не завершён</b>]
+    })
+    return <section className="incidents">
+        {stale&&<small>Сводка устарела. Данные на {incidentTime(summary.asOf)} МСК.</small>}
+        <Table title="Последние 10 инцидентов · МСК"
+            cols={['№','Начало','Причина','Длительность','Заглушки','Восстановление']}
+            rows={rows} empty={summary?'Инцидентов пока нет':'Сводка шлюза недоступна'}/>
+    </section>
+}
+function formatDowntime(seconds){
+    const parts = [
+        [Math.floor(seconds/86400), 'д'],
+        [Math.floor(seconds/3600)%24, 'ч'],
+        [Math.floor(seconds/60)%60, 'мин'],
+        [seconds%60, 'с']
+    ]
+    return parts.filter(([n])=>n>0).map(([n,unit])=>n+' '+unit).join(' ') || '0 с'
+}
+
+function Gateway({summary,now}){
+    const g=summary?.gateway
+    if(!g)return <article>Статистика шлюза пока недоступна</article>
+    const duration=summary.asOf-g.since
+    const percent=(n,total)=>total>0?fmt(Number((100*n/total).toFixed(3)))+'%':'—'
+    const stale=now-summary.asOf>90
+    return <section className="gateway">
+        <small>{stale?'Сводка устарела. ':''}Замер в {time(summary.asOf*1000)} МСК · Счётчики с запуска шлюза {incidentTime(g.started)} МСК</small>
+        <div className="cards">
+            <Card icon={Activity} label="Circuit Breaker" color={g.open?'amber':'green'} value={g.open?'OPEN':'CLOSED'} note={g.open?'Запросы на паузе':'Пропускает запросы'}/>
+            <Card icon={Cpu} label="ThreadPool" value={g.busy+' из '+g.workers} note="Потоков занято"/>
+            <Card icon={Inbox} label="Очередь" value={g.waiting+' из '+g.capacity} note={'Отдельно ждут порядка команд · '+g.ordered}/>
+            <Card icon={TriangleAlert} label="Rate Limiter" color="amber" value={g.rejected} note="Отклонено запросов"/>
+            <Card icon={Send} label="Запросы пользователей" value={g.calls} note="Передано в JVM"/>
+            <Card icon={CheckCircle2} label="Успешные запросы" color="green" value={percent(g.accepted,g.calls)} note={fmt(g.accepted)+' из '+fmt(g.calls)+' к JVM'}/>
+            <Card icon={Clock3} label="Ответ JVM" color="violet" value={g.calls?fmt(Number((g.elapsedMs/g.calls).toFixed(1)))+' мс':'—'} note="В среднем с учётом ошибок"/>
+            <Card icon={Server} label="Uptime · 30 дней" color="green" value={percent(duration-g.downtime,duration)} note={'По инцидентам с '+incidentTime(g.since)+' МСК · простой '+formatDowntime(g.downtime)}/>
+        </div>
+        <Incidents summary={summary} now={Math.floor(now)}/>
+    </section>
+}
+
+function Page({data,tab,days,go}){
+    const [metric,setMetric]=useState(data.since?'sent':'users')
+    const {health:h,users:u}=data
+    const rows=Object.entries(data.days).sort(([a],[b])=>a.localeCompare(b)).slice(-days).map(([date,d])=>{
+        const known=data.since&&date>=data.since
+        return {date,users:d.users||0,failed:d.failed||0,alert:known?d.alert||0:null,
+            sent:known?(d.alert||0)+(d.other||0):null,errors:known?d.errors||0:null}
+    })
+    const sum=k=>rows.reduce((s,r)=>s+(r[k]||0),0)
+    const sent=sum('sent'),alerts=sum('alert'),q=h.queue||{},res=h.resources
+    const label='За '+days+' дн.'
+    const latest=rows.slice().reverse()
+    const system=[['PostgreSQL',h.database.status],...Object.entries(h.workers).map(([k,v])=>[({'metric-history':'История метрик','delivery':'Dispatcher','database-metrics':'Статистика БД','price-cleanup':'Очистка котировок','telegram':'Telegram'})[k]||k.replace('prices-','Котировки '),v.status])]
+    const status=<article><div className="split"><h2>Состояние сервисов</h2>{tab===0&&<button className="link" onClick={()=>go(3)}>Подробнее <ArrowUpRight size={16}/></button>}</div>
+        {system.map(([k,v])=><div className="row" key={k}>{k}<Status state={v}/></div>)}</article>
+    const daily=<Table title="Статистика по дням" cols={['Дата','Отправлено','Сигналы','Ошибки','Новые']} rows={latest.map(r=>[date(r.date),fmt(r.sent),fmt(r.alert),fmt(r.errors),fmt(r.users)])}/>
+    const ring=<article><h2>Типы сообщений</h2>
+        <div className="ring" style={{background:sent?'conic-gradient(#286bf0 '+alerts/sent*100+'%, #20b59b 0)':'#edf1f7'}}>
+            <div><strong>{fmt(sent)}</strong><small>отправлено</small></div></div>
+        {['Ценовые сигналы','Другие сообщения'].map((t,i)=><div className="legend" key={i}><i className={i?'mint':''}/>{t}<b>{fmt(i?sent-alerts:alerts)}</b></div>)}</article>
+    const errors=data.errors.filter(e=>e.date>=rows[0].date).sort((a,b)=>b.date.localeCompare(a.date))
+    if(tab===4)return <Gateway summary={data.incidents} now={Date.parse(h.time)/1000}/>
+    if(tab===3)return <>
+        <div className="cards">
+            <Card icon={Cpu} label="CPU сервера" value={res.environmentCpuPercent==null?'—':res.environmentCpuPercent+'%'} note="Текущая нагрузка"/>
+            <Card icon={MemoryStick} color="violet" label="Память JVM" value={mb(res.processResidentBytes)} note="Оперативная память"/>
+            <Card icon={Database} color="green" label="PostgreSQL" value={mb(h.database.storage?.sizeBytes)} note={fmt(h.database.storage?.quoteCount)+' котировок'}/>
+            <Card icon={Clock3} color="amber" label="Время работы" value={Math.floor(h.uptimeSeconds/3600)+' ч '+Math.floor(h.uptimeSeconds/60)%60+' мин'} note="С запуска JVM"/>
+        </div>
+        <History updated={h.time}/>
+        <Incidents summary={data.incidents} now={Math.floor(Date.parse(h.time)/1000)}/>
+        <div className="pair">{status}<Table title="Последний опрос бирж" cols={['Рынок','Опрос, МСК','Тикеры','Обновлено','Ошибки']} rows={Object.entries(h.markets||{}).map(([k,m])=>[k,time(m.lastPollAt),m.tracked,m.updated,m.failed])}/></div></>
+    if(tab===2)return <>
+        <div className="cards">
+            <Card icon={Users} label="Пользователи" value={u.total} note="Всего без администратора"/>
+            <Card icon={UserPlus} color="violet" label="Новые" value={sum('users')} note={label}/>
+            <Card icon={Activity} color="green" label="Активные" value={u.active} note="За последние 24 часа"/>
+            <Card icon={Inbox} color="amber" label="Заблокировали" value={u.blocked} note="Сейчас"/>
+        </div><Chart rows={rows} metric="users"/></>
+    return <>
+        <div className="cards">
+            <Card icon={Send} label="Отправлено" value={sent} note={label+' · Telegram'}/>
+            {tab===0?<Card icon={UserPlus} color="violet" label="Новые пользователи" value={sum('users')} note={fmt(u.total)+' всего'}/>:<Card icon={Bell} label="Ценовые сигналы" color="violet" value={alerts} note={label}/>}
+            <Card icon={TriangleAlert} color="amber" label="Ошибки отправки" value={sum('errors')} note="Неудачные попытки"/>
+            <Card icon={Inbox} color="green" label="В очереди" value={q.pending} note={fmt(q.retrying)+' повторных сейчас'}/>
+        </div>
+        {(!data.since||data.since>=rows[0].date)&&<small className="notice">{data.since?'Отправки и ошибки учитываются с '+date(data.since)+'.':'Счётчики отправок запущены. Первых данных пока нет.'} Учитываются сообщения основного сервиса.</small>}
+        {tab===0?<><div className="wide"><Chart rows={rows} metric={metric} setMetric={setMetric}/>{ring}</div>
+            <div className="pair">{status}<article><h2>Сейчас в боте</h2>
+                {[[Users,'Активные за 24 часа',u.active],[ChartNoAxesCombined,'Тикеры под наблюдением',u.tracked],[MessageSquare,'Отзывы без ответа',u.feedback],[TriangleAlert,'Отклонено Telegram',q.rejected],[Activity,'Ошибки обработки за '+days+' дн.',sum('failed')]].map(([Icon,t,v])=><div key={t} className="row"><Icon size={17}/>{t}<b>{fmt(v)}</b></div>)}
+            </article></div></>:<div className="wide">{daily}<section>{ring}<Table title="Ошибки отправки" cols={['Дата','Причина','Попытки']} rows={errors.map(e=>[date(e.date),e.reason,e.total])} empty="Ошибок за период нет"/></section></div>}
+    </>
+}
+function App(){
+    const [tab,setTab]=useState(Math.max(0,['','messages','users','system','gateway'].indexOf(location.hash.slice(1))))
+    const [days,period]=useState(7),[data,set]=useState(null),[error,fail]=useState(''),[busy,wait]=useState(false)
+    const loading=useRef(false)
+    function go(n){setTab(n);location.hash=['','messages','users','system','gateway'][n];window.scrollTo(0,0)}
+    async function refresh(){
+        if(loading.current)return
+        loading.current=true;wait(true)
+        try{
+            const r=await fetch('/admin/api/stats',{cache:'no-store',signal:AbortSignal.timeout(15000)})
+            if(!r.ok)throw Error()
+            set(await r.json());fail('')
+        }catch{fail('Не удалось обновить статистику.')}
+        finally{loading.current=false;wait(false)}
+    }
+    useEffect(()=>{refresh();const id=setInterval(refresh,60000)
+        window.onhashchange=()=>setTab(Math.max(0,['','messages','users','system','gateway'].indexOf(location.hash.slice(1))))
+        return ()=>clearInterval(id)},[])
+    return <><header><div className="nav"><div className="brand"><span><Activity size={23} strokeWidth={2.6}/></span>TickerPing</div>
+        <nav>{tabs.map(([text,Icon],i)=><button key={i} onClick={()=>go(i)} aria-current={tab===i?'page':undefined}><Icon size={17}/>{text}</button>)}</nav>
+        <div className="admin">Администратор<span>А</span></div></div></header>
+        <main><div className="heading"><div><h1>{tabs[tab][0]}</h1>
+            <small>{data?'Обновлено в '+time(data.health.time)+' МСК':'Загрузка статистики…'}</small></div>
+            <div className="tools">{tab<3&&<div className="range"><CalendarDays size={16}/>{[7,14,30].map(n=><button key={n} aria-pressed={days===n} onClick={()=>period(n)}>{n} дн.</button>)}</div>}
+            <button aria-label="Обновить" title="Обновить" className="refresh" disabled={busy} onClick={refresh}><RefreshCw size={17}/></button></div>
+        </div>{error&&<div role="alert">{error} <button onClick={refresh}>Повторить</button></div>}
+        {data&&<Page key={tab} data={data} tab={tab} days={days} go={go}/>}
+        <footer><span>TickerPing · Telegram</span>Автообновление раз в минуту</footer></main></>
+}
+createRoot(document.getElementById('root')).render(<App/>)

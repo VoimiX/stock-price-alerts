@@ -6,6 +6,7 @@ import tickerping.market.Market
 import tickerping.ranking.TopPeriod
 
 internal const val defaultDailyThreshold = "2"
+internal class AdminConfig(val user: String, val password: String)
 internal class DatabaseConfig(val url: String, val password: String?)
 internal class TelegramConfig(val token: String, val adminId: Long, val gatewaySecret: String? = null)
 internal class MonitoringConfig(
@@ -21,6 +22,7 @@ internal class AppConfig(
     val monitoring: MonitoringConfig,
     val bindHost: String,
     val logDir: Path,
+    val admin: AdminConfig? = null,
     val storageInterval: Duration = Duration.ofHours(1),
     val shutdownGrace: Duration = Duration.ofSeconds(15)
 ) {
@@ -50,10 +52,16 @@ internal class AppConfig(
             val url = env["JDBC_URL"] ?: "jdbc:postgresql://db:5432/tickerping?connectTimeout=3&socketTimeout=15"
             require(url.startsWith("jdbc:postgresql:")) { "Invalid JDBC_URL" }
             require(bind.isNotBlank()) { "Invalid HTTP_BIND_HOST" }
+            val user = env["ADMIN_USER"].orEmpty()
+            val password = env["ADMIN_PASSWORD"].orEmpty()
+            val admin = if (user.isEmpty() && password.isEmpty()) null else {
+                require(user.isNotBlank() && ':' !in user && password.isNotBlank()) { "Invalid admin credentials" }
+                AdminConfig(user, password)
+            }
             return AppConfig(
                 DatabaseConfig(url, env["POSTGRES_PASSWORD"]), telegram,
                 MonitoringConfig(markets, priceRetentionDays(env["PRICE_RETENTION_DAYS"]), key, secret),
-                bind, Path.of(env["TICKERPING_LOG_DIR"] ?: "logs")
+                bind, Path.of(env["TICKERPING_LOG_DIR"] ?: "logs"), admin
             )
         }
     }

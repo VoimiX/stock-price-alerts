@@ -33,7 +33,7 @@ internal data class WorkerPulse(
 
 internal val workers = ConcurrentHashMap<String, WorkerPulse>()
 
-private fun resources(): Map<String, Any?> {
+internal fun resources(): Map<String, Any?> {
     val os = ManagementFactory.getOperatingSystemMXBean() as? OperatingSystemMXBean
     val heap = ManagementFactory.getMemoryMXBean().heapMemoryUsage
     val visibleMemory = os?.totalMemorySize?.takeIf { it > 0 }

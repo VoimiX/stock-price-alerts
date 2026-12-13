@@ -114,3 +114,28 @@ create table if not exists failed_updates (
     error_type text not null,
     failed_at timestamptz not null default now()
 );
+
+create table if not exists delivery_daily (
+    day date not null,
+    outcome text not null,
+    total bigint not null,
+    primary key (day, outcome)
+);
+
+create table if not exists metric_samples (
+    ts bigint primary key,
+    cpu real,
+    ram bigint,
+    swap bigint,
+    db_bytes bigint not null,
+    active integer not null,
+    hits bigint not null,
+    misses bigint not null
+);
+
+create table if not exists api_latency (
+    ts bigint not null references metric_samples(ts) on delete cascade,
+    ms integer not null,
+    requests bigint not null,
+    primary key (ts, ms)
+);

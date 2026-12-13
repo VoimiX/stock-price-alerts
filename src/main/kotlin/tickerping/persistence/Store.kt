@@ -30,6 +30,8 @@ private val pool by lazy {
     HikariDataSource(config)
 }
 
+internal fun activeConnections() = pool.hikariPoolMXBean.activeConnections
+
 internal fun closeDatabase() = pool.close()
 
 fun connection(): Connection = pool.connection

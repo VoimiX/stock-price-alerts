@@ -30,6 +30,21 @@ class TelegramAccessTest : PostgresTest() {
     }
 
     @Test
+    fun welcomeShowsRankingsOnFirstTextAndExplicitStartOnly() {
+        receive("Привет")
+        val welcome = next(guest)
+        assertContains(welcome, "нажми /top ")
+        assertContains(welcome, "2% за последние 24 часа")
+        assertContains(welcome, "/top_week")
+        assertContains(welcome, "/top_month")
+        receive("Спасибо")
+        assertTrue(messages().isEmpty())
+        receive("/start referral")
+        assertEquals(welcome, next(guest))
+        assertTrue(messages().isEmpty())
+    }
+
+    @Test
     fun publicCommandsReplyOnlyToCaller() {
         watch()
         for (command in listOf("/start", "/help", "/list", "/status", "/top", "/top_week", "/top_month")) {
@@ -73,7 +88,7 @@ class TelegramAccessTest : PostgresTest() {
     }
 
     @Test
-    fun adminCommandsAndAutomaticAlertsStayPrivate() {
+    fun commandsStayPrivateAndPriceAlertsReachBothChats() {
         receive("/watch MOEX:SBER", admin)
         receive("/list")
         ingest(quote(0, "100"), quote(10, "103"))
@@ -82,8 +97,29 @@ class TelegramAccessTest : PostgresTest() {
         assertContains(next(admin), "Правило сохранено")
         assertContains(next(guest), "SBER")
         assertContains(next(admin), "↑ 3,00%")
+        assertContains(next(guest), "↑ 3,00%")
         assertContains(next(admin), "/errors")
         assertContains(next(admin), "Правило удалено")
+    }
+
+    @Test
+    fun eachActiveChatReceivesOneSignalAndRetriesAreIndependent() {
+        watch()
+        for (chat in guest..guest + 2) {
+            receive("/start", chat)
+            next(chat)
+        }
+        transaction { change("update bot_users set is_blocked=true where telegram_id=?", guest + 2) }
+        ingest(quote(0, "100"), quote(10, "103"))
+        val alert = next(admin)
+        deliverNext {
+            assertEquals(guest.toString(), it.chatId)
+            throw java.io.IOException("Temporary failure")
+        }
+        assertEquals(alert, next(guest + 1))
+        transaction { change("update message_delivery set next_attempt_at=now()") }
+        assertEquals(alert, next(guest))
+        assertTrue(messages().isEmpty())
     }
 
     @Test

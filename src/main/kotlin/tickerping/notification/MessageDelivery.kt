@@ -32,6 +32,12 @@ private fun Connection.claimMessage(): PendingMessage? {
     return message
 }
 
+private fun Connection.countDelivery(outcome: String) {
+    change("""insert into delivery_daily(day, outcome, total)
+        values ((now() at time zone 'Europe/Moscow')::date, ?, 1)
+        on conflict(day, outcome) do update set total=delivery_daily.total+1""", outcome)
+}
+
 internal fun deliverNext(send: (OutgoingMessage) -> Unit) {
     val message = transaction { claimMessage() } ?: return
     try {
@@ -42,9 +48,10 @@ internal fun deliverNext(send: (OutgoingMessage) -> Unit) {
         val permanent = failure?.code in listOf(400, 403, 413) && failure?.retryAfter == null
         val delay = failure?.retryAfter ?: minOf(300L, 5L shl (message.attempts - 1).coerceAtMost(6))
         transaction {
-            change("""update message_delivery set last_error=?,
+            val updated = change("""update message_delivery set last_error=?,
                 next_attempt_at=case when ? then null else now() + ? * interval '1 second' end
                 where message_id=? and attempts=?""", reason, permanent, delay, message.id, message.attempts)
+            if (updated == 1) countDelivery(reason)
             if (permanent) finishAnswer(message.id, delivered = false)
         }
         val detail = "Telegram · сообщение ${message.id} · попытка ${message.attempts} · $reason"
@@ -53,6 +60,8 @@ internal fun deliverNext(send: (OutgoingMessage) -> Unit) {
     }
     transaction {
         finishAnswer(message.id, delivered = true)
-        change("delete from messages where id=?", message.id)
+        if (change("delete from messages where id=?", message.id) == 1) {
+            countDelivery(if (message.content.ticker != null) "alert" else "other")
+        }
     }
 }

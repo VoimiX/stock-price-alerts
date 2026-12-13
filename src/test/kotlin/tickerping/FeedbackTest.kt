@@ -65,6 +65,7 @@ class FeedbackTest : PostgresTest() {
         send(user, "/feedback")
         next(user, "/cancel")
         send(other, "Чужой текст")
+        next(other, "Привет! Я TickerPing")
         assertTrue(messages().isEmpty())
         send(user, "/cancel")
         next(user, "отменён")
