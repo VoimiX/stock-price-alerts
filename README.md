@@ -123,9 +123,9 @@ Caffeine caches each ranking in memory from the time it is calculated. Changing 
 
 ## Watchlists
 
-The December 11, 2026 snapshot contains 65 stocks from the first MOEX listing level and one share class for each of the 25 largest companies by market capitalization listed on Nasdaq or NYSE.
+The December 11, 2026 snapshot contains 64 stocks from the first MOEX listing level and one share class for each of the 25 largest companies by market capitalization listed on Nasdaq or NYSE.
 
-Edit [moex.json](src/main/resources/universe/moex.json) or [us.json](src/main/resources/universe/us.json) and rebuild the image to change the lists. TickerPing reads them when monitoring starts. It makes no network requests for the list of companies or their market capitalizations. Alpaca credentials are used for US quotes.
+Each entry in the `stocks` array contains a `ticker` and a company `name`. Edit [moex.json](src/main/resources/universe/moex.json) or [us.json](src/main/resources/universe/us.json) and rebuild the image to change the lists. TickerPing reads them when monitoring starts. It makes no network requests for the list of companies or their market capitalizations. Alpaca credentials are used for US quotes.
 
 Each listed ticker gets a daily ±2% rule. Removing a ticker from a file removes its automatic rule. Manual rules and exclusions made with `/remove` survive restarts.
 
