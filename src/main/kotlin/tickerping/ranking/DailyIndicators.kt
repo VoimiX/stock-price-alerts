@@ -5,35 +5,47 @@ import java.math.RoundingMode
 import java.sql.Connection
 import java.time.Instant
 import java.time.ZoneId
-import kotlin.math.sqrt
+import kotlin.math.abs
 import tickerping.market.Market
 import tickerping.persistence.rows
 
 private const val RSI_PERIOD = 14
-private const val BAND_PERIOD = 20
+private const val EMA_PERIOD = 20
 private val moscow = ZoneId.of("Europe/Moscow")
 
-internal data class Bands(val lower: Double, val upper: Double)
-
-internal data class DailyIndicators(val rsi: Double?, val bands: Bands?) {
+internal data class DailyIndicators(val rsi: Double?, val ema: Double?, val lastPrice: Double?) {
     fun description(): String = listOfNotNull(
-        rsi?.let { "RSI(14) ${decimal(it, 1)}" },
-        bands?.let { "BB(20, 2) ${decimal(it.lower, 2)}–${decimal(it.upper, 2)} ₽" }
-    ).joinToString(" · ")
+        rsi?.let { "RSI($RSI_PERIOD) ${decimal(it, 1)}" },
+        ema?.let { "EMA($EMA_PERIOD) ${decimal(it, 2)} ₽" }
+    ).joinToString(" · ") + priceComparison()
+
+    private fun priceComparison(): String {
+        if (ema == null || ema <= 0 || lastPrice == null) return ""
+        val pct = 100 * abs(lastPrice - ema) / ema
+        val difference = decimal(pct, 2)
+        return when {
+            pct < 0.005 -> "\nЦена на уровне EMA"
+            lastPrice > ema -> "\nЦена выше EMA на $difference%"
+            else -> "\nЦена ниже EMA на $difference%"
+        }
+    }
 
     private fun decimal(value: Double, scale: Int) =
         BigDecimal.valueOf(value).setScale(scale, RoundingMode.HALF_UP).toPlainString().replace('.', ',')
 }
 
 // Chronological daily prices, including the latest available minute of the last day.
-internal fun dailyIndicators(prices: List<Double>): DailyIndicators {
-    val bands = if (prices.size < BAND_PERIOD) null else {
-        val window = prices.takeLast(BAND_PERIOD)
-        val mean = window.average()
-        val width = 2 * sqrt(window.sumOf { (it - mean) * (it - mean) } / BAND_PERIOD)
-        Bands(mean - width, mean + width)
+internal fun dailyIndicators(prices: List<Double>) =
+    DailyIndicators(wilderRsi(prices), exponentialAverage(prices), prices.lastOrNull())
+
+private fun exponentialAverage(prices: List<Double>): Double? {
+    if (prices.size < EMA_PERIOD) return null
+    val weight = 2.0 / (EMA_PERIOD + 1)
+    var average = prices.take(EMA_PERIOD).average()
+    for (i in EMA_PERIOD until prices.size) {
+        average += weight * (prices[i] - average)
     }
-    return DailyIndicators(wilderRsi(prices), bands)
+    return average
 }
 
 private fun wilderRsi(prices: List<Double>): Double? {

@@ -19,11 +19,20 @@ class DailyIndicatorsTest {
     }
 
     @Test
-    fun bandsUseLastTwentyPricesAndPopulationDeviation() {
+    fun emaStartsWithTwentyDayMeanAndWeightsNewPrices() {
         val series = List(20) { if (it % 2 == 0) 99.0 else 101.0 }
-        assertNull(dailyIndicators(series.drop(1)).bands)
-        assertEquals(Bands(98.0, 102.0), dailyIndicators(listOf(800.0) + series).bands)
-        assertEquals(Bands(100.0, 100.0), dailyIndicators(List(20) { 100.0 }).bands)
+        assertNull(dailyIndicators(series.drop(1)).ema)
+        assertEquals(100.0, dailyIndicators(series).ema)
+        assertEquals(102.0, dailyIndicators(series + 121.0).ema!!, 1e-10)
+        assertEquals(101.0, dailyIndicators(series + 121.0 + 91.5).ema!!, 1e-10)
+    }
+
+    @Test
+    fun comparesLatestPriceWithEma() {
+        assertEquals("", dailyIndicators(emptyList()).description())
+        assertEquals("EMA(20) 100,00 ₽\nЦена на уровне EMA", dailyIndicators(List(20) { 100.0 }).description())
+        val falling = List(20) { if (it % 2 == 0) 101.0 else 99.0 }
+        assertContains(dailyIndicators(falling).description(), "Цена ниже EMA на 1,00%")
     }
 }
 
@@ -37,8 +46,11 @@ class RankingIndicatorsTest : PostgresTest() {
         ingest(*(prices + quote(19 * 1440 + 2, "200")).toTypedArray())
         val at = Instant.ofEpochSecond(start + 19 * 86400 + 60)
         val text = transaction { topMovers(TopPeriod.DAY, at) }
-        assertContains(text, "MOEX:SBER  +2,02%\nRSI(14) 53,1 · BB(20, 2) 98,00–102,00 ₽")
+        assertContains(text, "\nSBER  +2,02%\nRSI(14) 53,1 · EMA(20) 100,00 ₽\nЦена выше EMA на 1,00%")
         val payload = OutgoingMessage(text, null, null, null, null).telegramPayload("1")
-        assertContains(payload["entities"].toString(), "stocks/SBER/")
+        val link = (payload["entities"] as List<*>).single() as Map<*, *>
+        assertEquals(text.indexOf("SBER"), link["offset"])
+        assertEquals(4, link["length"])
+        assertContains(link["url"].toString(), "stocks/SBER/")
     }
 }

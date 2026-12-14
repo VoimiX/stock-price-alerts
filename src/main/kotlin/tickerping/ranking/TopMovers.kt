@@ -46,9 +46,10 @@ internal fun Connection.topMovers(period: TopPeriod, now: Instant = Instant.now(
     }.filter { it.second.isNotEmpty() }
     val indicators = indicatorsFor(groups.flatMap { it.second })
     return groups.joinToString("\n\n") { (title, leaders) ->
-        leaders.joinToString("\n", prefix = "Топ-$TOP_LIMIT по $title за ${period.label}:\n") { (symbol, pct) ->
+        leaders.joinToString("\n\n", prefix = "Топ-$TOP_LIMIT по $title за ${period.label}:\n") { (symbol, pct) ->
             val value = pct.setScale(2, RoundingMode.HALF_UP).toPlainString().replace('.', ',')
-            val line = "$symbol  ${if (pct.signum() > 0) "+" else ""}$value%"
+            val ticker = symbol.removePrefix(Market.MOEX.symbol(""))
+            val line = "$ticker  ${if (pct.signum() > 0) "+" else ""}$value%"
             val details = indicators[symbol]?.description().orEmpty()
             if (details.isEmpty()) line else "$line\n$details"
         }

@@ -14,7 +14,7 @@ class RankingTest : PostgresTest() {
         val monday = Instant.ofEpochSecond(start + 3 * 86400)
         assertEquals("", transaction { topMovers(TopPeriod.DAY, monday) })
         ingest(quote(3 * 1440, "104"))
-        assertEquals("Топ-5 по росту за 24 часа:\n$symbol  +4,00%",
+        assertEquals("Топ-5 по росту за 24 часа:\nSBER  +4,00%",
             transaction { topMovers(TopPeriod.DAY, monday) })
     }
 
@@ -29,9 +29,9 @@ class RankingTest : PostgresTest() {
             }
         }
         val expected = listOf("Топ-5 по росту за 24 часа:") +
-            (6 downTo 2).map { "MOEX:UP$it  +$it,00%" } +
+            (6 downTo 2).map { "UP$it  +$it,00%" }.joinToString("\n\n").lines() +
             listOf("", "Топ-5 по падению за 24 часа:") +
-            (6 downTo 2).map { "MOEX:DOWN$it  -$it,00%" }
+            (6 downTo 2).map { "DOWN$it  -$it,00%" }.joinToString("\n\n").lines()
         assertEquals(expected, transaction { topMovers(TopPeriod.DAY, Instant.ofEpochSecond(start + 86400)) }.lines())
     }
 
@@ -43,7 +43,7 @@ class RankingTest : PostgresTest() {
         ingest(quote(0, "100"), quote(30 * 1440, "99.01"), ticker = "MOEX:PHOR")
         ingest(quote(30 * 1440 - 5, "100"), quote(30 * 1440, "120"), ticker = "MOEX:GAZP")
         for (period in TopPeriod.entries) {
-            assertEquals("Топ-5 по росту за ${period.label}:\n$symbol  +1,00%",
+            assertEquals("Топ-5 по росту за ${period.label}:\nSBER  +1,00%",
                 transaction { topMovers(period, now) })
         }
     }

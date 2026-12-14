@@ -2,12 +2,13 @@ package tickerping.notification
 
 import tickerping.market.Market
 
-private val rankingTicker = Regex("""(?m)^([A-Z]+):([A-Z][A-Z0-9.-]*) +[+-]\d+,\d+%$""")
+private val rankingTicker = Regex("""(?m)^(?:([A-Z]+):)?([A-Z][A-Z0-9.-]*) +[+-]\d+,\d+%$""")
 
 private fun rankingLinks(text: String): List<Map<String, Any>> =
     rankingTicker.findAll(text).mapNotNull { match ->
         val ticker = match.groups[2] ?: return@mapNotNull null
-        val market = Market.fromSymbol(match.value.substringBefore(' ')) ?: return@mapNotNull null
+        val prefix = match.groups[1]?.value ?: Market.MOEX.name
+        val market = Market.fromSymbol("$prefix:${ticker.value}") ?: return@mapNotNull null
         mapOf("type" to "text_link", "offset" to ticker.range.first,
             "length" to ticker.value.length, "url" to market.chartUrl(ticker.value))
     }.toList()
