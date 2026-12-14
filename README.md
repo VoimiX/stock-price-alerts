@@ -117,6 +117,8 @@ Each ranking shows up to five gainers and five losers. Only moves of at least 1%
 | `/top_week` | 7 days | 1 hour |
 | `/top_month` | 30 days | 2 hours |
 
+MOEX rankings include daily Wilder RSI(14) and the lower and upper Bollinger bands (20 prices, two population standard deviations) in rubles. They use the last available minute close of each Moscow calendar day, including the latest partial day, with up to 45 prior calendar days of local history. Missing days are skipped. These values can differ from official session closes or indicators with a longer warm-up. RSI requires 15 prices and is omitted for a flat series. Bands require 20 prices. Changing the ranking period changes the price comparison only.
+
 Caffeine caches each ranking in memory from the time it is calculated. Changing a rule through the bot clears all three rankings. The `topCache` section of the health report shows hits and misses per command since startup.
 
 ## Watchlists

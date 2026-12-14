@@ -65,17 +65,19 @@ class TelegramAccessTest : PostgresTest() {
         watch("MOEX:GAZP")
         receive("/list")
         val daily = next(guest)
-        assertContains(daily, "за последние 24 часа")
-        assertContains(daily, "вырастет или упадёт больше чем на 2%")
-        assertContains(daily, "MOEX: GAZP, SBER")
-        assertContains(daily, "не меньше 5 минут")
-        assertContains(daily, "от цены в этом сигнале")
+        assertEquals(
+            "🔔 Уведомляю о росте или падении акций более чем на 2% за последние 24 часа.\n\n" +
+                "Следующее уведомление — при изменении цены ещё более чем на 2%.\n\n" +
+                "MOEX: GAZP, SBER",
+            daily
+        )
         receive("/watch MOEX:SBER 7d 4,5", admin)
         next(admin)
         receive("/list")
         val mixed = next(guest)
         assertContains(mixed, "2% за последние 24 часа")
         assertContains(mixed, "4,5% за последние 7 дней")
+        assertContains(mixed, "Следующее уведомление — при изменении цены ещё более чем на 4,5%.")
     }
 
     @Test
