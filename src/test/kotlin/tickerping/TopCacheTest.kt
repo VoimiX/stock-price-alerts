@@ -16,7 +16,7 @@ class TopCacheTest {
     fun countsHitsAndMissesPerCommandSinceStartup() {
         var seconds = 0L
         val cache = TopCache { TimeUnit.SECONDS.toNanos(seconds) }
-        fun read(period: TopPeriod) = cache.get(period) { it.command }
+        fun read(period: TopPeriod) = cache.get(period) { listOf(it.command) }
         assertEquals(TopCacheStats(0, 0), cache.stats()["/top"])
         read(TopPeriod.DAY)
         read(TopPeriod.WEEK)
@@ -37,7 +37,7 @@ class TopCacheTest {
     fun expiresFromWriteAndKeepsPeriodsSeparate() {
         var seconds = 0L
         val cache = TopCache { TimeUnit.SECONDS.toNanos(seconds) }
-        fun read(period: TopPeriod) = cache.get(period) { "$it@$seconds" }
+        fun read(period: TopPeriod) = cache.get(period) { listOf("$it@$seconds") }.single()
         TopPeriod.entries.forEach { assertEquals("$it@0", read(it)) }
         for ((period, expiry) in listOf(TopPeriod.DAY to 120L, TopPeriod.WEEK to 3600L, TopPeriod.MONTH to 7200L)) {
             seconds = expiry - 1
@@ -59,7 +59,7 @@ class TopCacheTest {
             val results = List(16) {
                 pool.submit<String> {
                     start.await(5, TimeUnit.SECONDS)
-                    cache.get(TopPeriod.DAY) { calls.incrementAndGet().toString() }
+                    cache.get(TopPeriod.DAY) { listOf(calls.incrementAndGet().toString()) }.single()
                 }
             }
             results.forEach { assertEquals("1", it.get(10, TimeUnit.SECONDS)) }
@@ -71,6 +71,6 @@ class TopCacheTest {
     fun retriesAfterFailure() {
         val cache = TopCache()
         assertFailsWith<IllegalStateException> { cache.get(TopPeriod.DAY) { error("Unavailable") } }
-        assertEquals("OK", cache.get(TopPeriod.DAY) { "OK" })
+        assertEquals("OK", cache.get(TopPeriod.DAY) { listOf("OK") }.single())
     }
 }

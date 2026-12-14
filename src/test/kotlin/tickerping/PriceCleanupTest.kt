@@ -58,7 +58,7 @@ class PriceCleanupTest : PostgresTest() {
         transaction { save(stockId("US:NVDA"), listOf(quote(-20 * 1440, "99"))) }
         cleanupPrices(monday, 45)
         assertTrue(timestamps("US:NVDA").isEmpty())
-        assertContains(transaction { topMovers(TopPeriod.MONTH, monday) }, "SBER  +5,00%")
+        assertContains(transaction { topMovers(TopPeriod.MONTH, monday) }.single(), "SBER  +5,00%")
     }
 }
 

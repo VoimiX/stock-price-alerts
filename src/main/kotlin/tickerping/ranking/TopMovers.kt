@@ -18,7 +18,7 @@ internal enum class TopPeriod(val command: String, val days: Long, val label: St
     MONTH("/top_month", 30, "30 дней", Duration.ofHours(2))
 }
 
-internal fun Connection.topMovers(period: TopPeriod, now: Instant = Instant.now()): String {
+internal fun Connection.topMovers(period: TopPeriod, now: Instant = Instant.now()): List<String> {
     val markets = createArrayOf("text", Market.enabled.map { it.name }.toTypedArray())
     val moves = try {
         rows("""with watched as (
@@ -41,12 +41,12 @@ internal fun Connection.topMovers(period: TopPeriod, now: Instant = Instant.now(
     } finally {
         markets.free()
     }
-    val groups = listOf("росту" to 1, "падению" to -1).map { (title, sign) ->
+    val groups = listOf("🟩 Топ-$TOP_LIMIT по росту" to 1, "🟥 Топ-$TOP_LIMIT по падению" to -1).map { (title, sign) ->
         title to moves.filter { it.pct.signum() == sign }.take(TOP_LIMIT)
     }.filter { it.second.isNotEmpty() }
     val indicators = indicatorsFor(groups.flatMap { it.second })
-    return groups.joinToString("\n\n") { (title, leaders) ->
-        leaders.joinToString("\n\n", prefix = "Топ-$TOP_LIMIT по $title за ${period.label}:\n") { (symbol, pct) ->
+    return groups.map { (title, leaders) ->
+        leaders.joinToString("\n\n", prefix = "$title за ${period.label}:\n") { (symbol, pct) ->
             val value = pct.setScale(2, RoundingMode.HALF_UP).toPlainString().replace('.', ',')
             val ticker = symbol.removePrefix(Market.MOEX.symbol(""))
             val line = "$ticker  ${if (pct.signum() > 0) "+" else ""}$value%"

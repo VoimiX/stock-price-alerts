@@ -109,7 +109,7 @@ Tap **Ответить** below a new notification, then send your response as th
 
 ### Top movers
 
-Each ranking shows up to five gainers and five losers. Only moves of at least 1% in either direction qualify. TickerPing compares the last available price at or before the start of the period with the latest price in the period. A stock needs both prices to qualify.
+Each ranking sends up to five gainers and five losers in separate messages, gainers first. Empty groups are skipped. If neither group qualifies, the bot sends one notice. Only moves of at least 1% in either direction qualify. TickerPing compares the last available price at or before the start of the period with the latest price in the period. A stock needs both prices to qualify.
 
 | Command | Lookback | Cache lifetime |
 | --- | --- | --- |

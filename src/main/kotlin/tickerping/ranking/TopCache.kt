@@ -13,10 +13,10 @@ internal class TopCache(ticker: Ticker = Ticker.systemTicker()) {
             .ticker(ticker)
             .recordStats()
             .expireAfterWrite(period.ttl)
-            .build<TopPeriod, String>()
+            .build<TopPeriod, List<String>>()
     }
 
-    fun get(period: TopPeriod, load: (TopPeriod) -> String): String =
+    fun get(period: TopPeriod, load: (TopPeriod) -> List<String>): List<String> =
         caches.getValue(period).get(period) { load(it) }
 
     fun stats(): Map<String, TopCacheStats> = caches.entries.associate { (period, cache) ->

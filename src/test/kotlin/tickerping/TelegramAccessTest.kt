@@ -6,6 +6,8 @@ import tickerping.http.json
 import tickerping.notification.deliverNext
 import tickerping.persistence.change
 import tickerping.persistence.rows
+import tickerping.persistence.save
+import tickerping.persistence.stockId
 import tickerping.persistence.transaction
 import tickerping.ranking.TopPeriod
 import tickerping.telegram.handleMessage
@@ -17,6 +19,34 @@ class TelegramAccessTest : PostgresTest() {
     private fun receive(text: String, id: Long = guest, sender: Long = id, type: String = "private") {
         val message = json.readTree("""{"chat":{"id":$id,"type":"$type"},"from":{"id":$sender},"text":"$text"}""")
         transaction { handleMessage(message, admin) }
+    }
+
+    @Test
+    fun rankingsSendGainersThenLosersOnCacheMissAndHit() {
+        val now = java.time.Instant.now().epochSecond
+        for ((ticker, price) in listOf("MOEX:SBER" to "105", "MOEX:GAZP" to "97")) {
+            watch(ticker)
+            transaction {
+                save(stockId(ticker), listOf(
+                    tickerping.market.Quote(now - 31 * 86400, 100.toBigDecimal()),
+                    tickerping.market.Quote(now - 60, price.toBigDecimal())
+                ))
+            }
+        }
+        try {
+            for (period in TopPeriod.entries) {
+                for (chat in listOf(guest, admin)) {
+                    receive(period.command, chat)
+                    assertEquals(listOf("top", "top"), transaction {
+                        rows("select reply_type from messages order by id") { it.getString(1) }
+                    })
+                    assertEquals("🟩 Топ-5 по росту за ${period.label}:\nSBER  +5,00%", next(chat))
+                    assertEquals("🟥 Топ-5 по падению за ${period.label}:\nGAZP  -3,00%", next(chat))
+                }
+            }
+        } finally {
+            tickerping.ranking.topCache.invalidate()
+        }
     }
 
     private fun next(expected: Long): String {

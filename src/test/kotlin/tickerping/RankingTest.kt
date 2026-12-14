@@ -12,9 +12,9 @@ class RankingTest : PostgresTest() {
         watch()
         ingest(quote(0, "90"), quote(300, "100"))
         val monday = Instant.ofEpochSecond(start + 3 * 86400)
-        assertEquals("", transaction { topMovers(TopPeriod.DAY, monday) })
+        assertEquals(emptyList(), transaction { topMovers(TopPeriod.DAY, monday) })
         ingest(quote(3 * 1440, "104"))
-        assertEquals("Топ-5 по росту за 24 часа:\nSBER  +4,00%",
+        assertEquals(listOf("🟩 Топ-5 по росту за 24 часа:\nSBER  +4,00%"),
             transaction { topMovers(TopPeriod.DAY, monday) })
     }
 
@@ -28,11 +28,11 @@ class RankingTest : PostgresTest() {
                     quote(10, (100 + i * direction).toString()), ticker = ticker)
             }
         }
-        val expected = listOf("Топ-5 по росту за 24 часа:") +
-            (6 downTo 2).map { "UP$it  +$it,00%" }.joinToString("\n\n").lines() +
-            listOf("", "Топ-5 по падению за 24 часа:") +
-            (6 downTo 2).map { "DOWN$it  -$it,00%" }.joinToString("\n\n").lines()
-        assertEquals(expected, transaction { topMovers(TopPeriod.DAY, Instant.ofEpochSecond(start + 86400)) }.lines())
+        val expected = listOf(
+            "🟩 Топ-5 по росту за 24 часа:\n" + (6 downTo 2).joinToString("\n\n") { "UP$it  +$it,00%" },
+            "🟥 Топ-5 по падению за 24 часа:\n" + (6 downTo 2).joinToString("\n\n") { "DOWN$it  -$it,00%" }
+        )
+        assertEquals(expected, transaction { topMovers(TopPeriod.DAY, Instant.ofEpochSecond(start + 86400)) })
     }
 
     @Test
@@ -43,8 +43,8 @@ class RankingTest : PostgresTest() {
         ingest(quote(0, "100"), quote(30 * 1440, "99.01"), ticker = "MOEX:PHOR")
         ingest(quote(30 * 1440 - 5, "100"), quote(30 * 1440, "120"), ticker = "MOEX:GAZP")
         for (period in TopPeriod.entries) {
-            assertEquals("Топ-5 по росту за ${period.label}:\nSBER  +1,00%",
-                transaction { topMovers(period, now) })
+            assertEquals("🟩 Топ-5 по росту за ${period.label}:\nSBER  +1,00%",
+                transaction { topMovers(period, now) }.single())
         }
     }
 }

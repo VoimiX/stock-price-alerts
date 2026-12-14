@@ -27,11 +27,14 @@ internal fun java.sql.Connection.handleMessage(message: com.fasterxml.jackson.da
         rows("select 1 from bot_users where telegram_id=?", id) { true }.isEmpty()
     if (id != adminId) recordActivity(message, text)
     val context = CommandContext(id, adminId, text)
-    val reply = dispatch(context)
-        ?: if (firstText) welcome(isAdmin = false) else return
+    val replies = dispatch(context).ifEmpty {
+        if (firstText) listOf(welcome(isAdmin = false)) else return
+    }
     val type = if (TopPeriod.entries.any { it.command == context.name }) "top" else "other"
-    reply.chunked(4000).forEach {
-        change("insert into messages(body, chat_id, reply_type) values (?, ?, ?)", it, id, type)
+    for (reply in replies) {
+        reply.chunked(4000).forEach {
+            change("insert into messages(body, chat_id, reply_type) values (?, ?, ?)", it, id, type)
+        }
     }
 }
 

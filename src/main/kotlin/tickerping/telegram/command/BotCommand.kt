@@ -70,7 +70,7 @@ internal class BotCommand(
     val name: String,
     val description: String,
     val access: Access = Access.PUBLIC,
-    val execute: Connection.(CommandContext) -> String?
+    val execute: Connection.(CommandContext) -> List<String>
 ) {
     fun allowed(admin: Boolean) = when (access) {
         Access.PUBLIC -> true
@@ -79,33 +79,40 @@ internal class BotCommand(
     }
 }
 
+private fun singleReply(
+    name: String,
+    description: String,
+    access: Access = Access.PUBLIC,
+    execute: Connection.(CommandContext) -> String?
+) = BotCommand(name, description, access) { ctx -> listOfNotNull(execute(ctx)) }
+
 private val commands = buildList {
     for (period in TopPeriod.entries) {
         add(BotCommand(period.command, "Топ-5 за ${period.label}") {
-            topCache.get(period) { topMovers(it) }.ifBlank { "За ${period.label} нет данных о движениях от 1%." }
+            topCache.get(period) { topMovers(it) }.ifEmpty { listOf("За ${period.label} нет данных о движениях от 1%.") }
         })
     }
-    add(BotCommand("/list", "Список акций и пороги") { watchList() })
-    add(BotCommand("/status", "Статус котировок") { quoteStatus() })
-    add(BotCommand("/feedback", "Написать отзыв", Access.USER) { submitFeedback(it.chat, it.admin, it.args) })
-    add(BotCommand("/help", "Список команд") { helpText(it.isAdmin) })
-    add(BotCommand("/start", "Начать работу") { welcome(it.isAdmin) })
-    add(BotCommand("/inbox", "Неотвеченные обращения", Access.ADMIN) {
+    add(singleReply("/list", "Список акций и пороги") { watchList() })
+    add(singleReply("/status", "Статус котировок") { quoteStatus() })
+    add(singleReply("/feedback", "Написать отзыв", Access.USER) { submitFeedback(it.chat, it.admin, it.args) })
+    add(singleReply("/help", "Список команд") { helpText(it.isAdmin) })
+    add(singleReply("/start", "Начать работу") { welcome(it.isAdmin) })
+    add(singleReply("/inbox", "Неотвеченные обращения", Access.ADMIN) {
         showInbox(it.admin, it.args)
         null
     })
-    add(BotCommand("/reply", "Ответить на отзыв", Access.ADMIN) {
+    add(singleReply("/reply", "Ответить на отзыв", Access.ADMIN) {
         if (it.args.isEmpty()) {
             showInbox(it.admin, "")
             null
         } else replyToFeedback(it.admin, it.args)
     })
-    add(BotCommand("/user_stats", "Статистика пользователей", Access.ADMIN) { userStats() })
-    add(BotCommand("/health", "Состояние сервиса", Access.ADMIN) { formatHealth(healthReport()) })
-    add(BotCommand("/errors", "Последние 10 предупреждений и ошибок", Access.ADMIN) { errorLog.report() })
-    add(BotCommand("/watch", "Добавить правило", Access.ADMIN) { editWatch(it.text, remove = false) })
-    add(BotCommand("/remove", "Удалить правило", Access.ADMIN) { editWatch(it.text, remove = true) })
-    add(BotCommand("/cancel", "Отменить ввод") {
+    add(singleReply("/user_stats", "Статистика пользователей", Access.ADMIN) { userStats() })
+    add(singleReply("/health", "Состояние сервиса", Access.ADMIN) { formatHealth(healthReport()) })
+    add(singleReply("/errors", "Последние 10 предупреждений и ошибок", Access.ADMIN) { errorLog.report() })
+    add(singleReply("/watch", "Добавить правило", Access.ADMIN) { editWatch(it.text, remove = false) })
+    add(singleReply("/remove", "Удалить правило", Access.ADMIN) { editWatch(it.text, remove = true) })
+    add(singleReply("/cancel", "Отменить ввод") {
         if (cancelDraft(it.chat)) "Ввод отменён." else "Нет активного ввода."
     })
 }.associateBy { it.name }
@@ -120,11 +127,11 @@ private fun helpText(admin: Boolean): String = buildString {
     if (admin) append("\n\n/watch US:NVDA — ±$defaultDailyThreshold% за 24 часа\n/watch MOEX:SBER 7d 5\n/remove US:NVDA 24h")
 }
 
-internal fun Connection.dispatch(ctx: CommandContext): String? {
-    if (!ctx.text.startsWith("/")) return acceptDraft(ctx.chat, ctx.admin, ctx.text)
+internal fun Connection.dispatch(ctx: CommandContext): List<String> {
+    if (!ctx.text.startsWith("/")) return listOfNotNull(acceptDraft(ctx.chat, ctx.admin, ctx.text))
     val command = commands[ctx.name]
-    if (ctx.isAdmin && commands[ctx.name.substringBefore('@')]?.access == Access.USER) return null
+    if (ctx.isAdmin && commands[ctx.name.substringBefore('@')]?.access == Access.USER) return emptyList()
     if (ctx.name != "/cancel") cancelDraft(ctx.chat)
-    if (command == null || !command.allowed(ctx.isAdmin)) return helpText(ctx.isAdmin)
+    if (command == null || !command.allowed(ctx.isAdmin)) return listOf(helpText(ctx.isAdmin))
     return command.execute(this, ctx)
 }

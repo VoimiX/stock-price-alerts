@@ -45,7 +45,7 @@ class RankingIndicatorsTest : PostgresTest() {
         }
         ingest(*(prices + quote(19 * 1440 + 2, "200")).toTypedArray())
         val at = Instant.ofEpochSecond(start + 19 * 86400 + 60)
-        val text = transaction { topMovers(TopPeriod.DAY, at) }
+        val text = transaction { topMovers(TopPeriod.DAY, at) }.single()
         assertContains(text, "\nSBER  +2,02%\nRSI(14) 53,1 · EMA(20) 100,00 ₽\nЦена выше EMA на 1,00%")
         val payload = OutgoingMessage(text, null, null, null, null).telegramPayload("1")
         val link = (payload["entities"] as List<*>).single() as Map<*, *>
