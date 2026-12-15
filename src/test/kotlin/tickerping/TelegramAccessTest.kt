@@ -22,7 +22,7 @@ class TelegramAccessTest : PostgresTest() {
     }
 
     @Test
-    fun rankingsSendGainersThenLosersOnCacheMissAndHit() {
+    fun rankingsSendGainersThenLosersAfterBackgroundRefresh() {
         val now = java.time.Instant.now().epochSecond
         for ((ticker, price) in listOf("MOEX:SBER" to "105", "MOEX:GAZP" to "97")) {
             watch(ticker)
@@ -34,6 +34,8 @@ class TelegramAccessTest : PostgresTest() {
             }
         }
         try {
+            tickerping.ranking.topCache.invalidate()
+            tickerping.ranking.topCache.refreshDue()
             for (period in TopPeriod.entries) {
                 for (chat in listOf(guest, admin)) {
                     receive(period.command, chat)

@@ -6,6 +6,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import tickerping.health.DatabaseStorage
+import tickerping.health.HealthState
 import tickerping.ranking.TopCacheStats
 
 private val storageTime = DateTimeFormatter.ofPattern("dd.MM HH:mm").withZone(ZoneId.of("Europe/Moscow"))
@@ -43,14 +44,21 @@ internal fun formatLinuxMetrics(stats: Map<*, *>): String = buildString {
     append("I/O Wait · ${stats["ioWaitPercent"].percent()}")
 }
 
+private fun statusIcon(status: Any?): String = when (status as HealthState) {
+    HealthState.UP -> "✅"
+    HealthState.STARTING -> "⏳"
+    HealthState.DEGRADED -> "⚠️"
+    HealthState.DOWN -> "❌"
+}
+
 internal fun formatHealth(report: Map<String, Any?>): String = buildString {
     val uptime = Duration.ofSeconds(report["uptimeSeconds"] as Long)
-    appendLine("TickerPing · ${report["status"]}")
+    appendLine("TickerPing · ${statusIcon(report["status"])}")
     appendLine("В работе ${uptime.toDays()} д ${uptime.toHoursPart()} ч ${uptime.toMinutesPart()} мин ${uptime.toSecondsPart()} с")
     appendLine()
     val db = report["database"] as Map<*, *>
     val latency = db["checkMs"]?.let { " · $it мс" }.orEmpty()
-    appendLine("PostgreSQL · ${db["status"]}$latency")
+    appendLine("PostgreSQL · ${statusIcon(db["status"])}$latency")
     val markets = report["markets"] as? Map<*, *>
     val tasks = report["workers"] as Map<*, *>
     for ((key, value) in tasks) {
@@ -60,11 +68,12 @@ internal fun formatHealth(report: Map<String, Any?>): String = buildString {
             "telegram" -> "Telegram"
             "database-metrics" -> "Статистика БД"
             "delivery" -> "Dispatcher"
+            "rankings" -> "Обновление рейтингов"
             "price-cleanup" -> "Очистка котировок"
             else -> name.removePrefix("prices-")
         }
         val market = markets?.get(label) as? Map<*, *>
-        appendLine("$label · ${market?.get("status") ?: task["status"]}")
+        appendLine("$label · ${statusIcon(market?.get("status") ?: task["status"])}")
     }
     appendLine()
     val storage = db["storage"] as? DatabaseStorage

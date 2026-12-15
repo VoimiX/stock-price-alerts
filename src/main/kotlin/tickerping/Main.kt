@@ -54,6 +54,7 @@ fun main() {
             httpWorkers.shutdownNow()
             jobs.awaitStop(config.shutdownGrace)
         } finally {
+            tickerping.ranking.stopRankingRefresh()
             closeDatabase()
         }
     }, "tickerping-shutdown"))
@@ -64,8 +65,10 @@ fun main() {
         if (config.admin != null) tickerping.health.startMetricHistory()
         config.telegram?.let {
             registerGateway(server, it)
-            startTelegram(it)
+
             startMonitor()
+            tickerping.ranking.startRankingRefresh()
+            startTelegram(it)
         }
         server.start()
     } catch (error: Throwable) {

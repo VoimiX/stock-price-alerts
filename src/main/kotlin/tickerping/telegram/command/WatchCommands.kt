@@ -5,7 +5,6 @@ import tickerping.config.defaultDailyThreshold
 import tickerping.market.Market
 import tickerping.persistence.change
 import tickerping.persistence.rows
-import tickerping.ranking.topCache
 
 private data class ListedWatch(val symbol: String, val days: Int, val threshold: String) {
     val period get() = if (days == 1) "24 часа" else "$days дней"
@@ -40,7 +39,7 @@ private fun formatWatchList(rules: List<ListedWatch>): String {
     }
 }
 
-internal fun Connection.editWatch(input: String, remove: Boolean): String {
+internal fun Connection.editWatch(input: String, remove: Boolean, changed: () -> Unit): String {
     val words = input.split(Regex("\\s+"))
     val help = if (remove) "/remove US:NVDA 24h" else
         "/watch MOEX:SBER 24h $defaultDailyThreshold\n/watch MOEX:SBER 7d 5\nПорог задаётся в процентах для роста и падения."
@@ -56,7 +55,7 @@ internal fun Connection.editWatch(input: String, remove: Boolean): String {
         if (words.size != 3) return help
         if (days == 1) change("insert into muted values (?) on conflict do nothing", symbol)
         val count = change("delete from watches where symbol=? and days=?",symbol,days)
-        if (count > 0) topCache.invalidate()
+        if (count > 0) changed()
         return if (count > 0) "Правило удалено." else "Такого правила нет."
     }
     if (words.size !in 2..4 || (days == 7 && words.size != 4)) return help
@@ -68,6 +67,6 @@ internal fun Connection.editWatch(input: String, remove: Boolean): String {
     change("""insert into watches(symbol,days,threshold) values (?,?,?) on conflict(symbol,days)
         do update set threshold=excluded.threshold, automatic=false""",
         symbol,days,threshold)
-    topCache.invalidate()
+    changed()
     return "Правило сохранено: $symbol, ${days} сут., ±$threshold%. Ожидаю данные."
 }

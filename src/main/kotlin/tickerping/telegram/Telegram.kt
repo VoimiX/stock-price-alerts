@@ -17,7 +17,7 @@ import tickerping.telegram.command.dispatch
 import tickerping.telegram.command.menu
 import tickerping.telegram.command.welcome
 
-internal fun java.sql.Connection.handleMessage(message: com.fasterxml.jackson.databind.JsonNode, adminId: Long) {
+internal fun java.sql.Connection.handleMessage(message: JsonNode, adminId: Long, watchChanged: () -> Unit = {}) {
     val chat = message.path("chat")
     val id = chat.path("id").asLong()
     if (chat.path("type").asText() != "private" || id <= 0 || message.path("from").path("id").asLong() != id) return
@@ -26,7 +26,7 @@ internal fun java.sql.Connection.handleMessage(message: com.fasterxml.jackson.da
     val firstText = id != adminId && !text.startsWith("/") &&
         rows("select 1 from bot_users where telegram_id=?", id) { true }.isEmpty()
     if (id != adminId) recordActivity(message, text)
-    val context = CommandContext(id, adminId, text)
+    val context = CommandContext(id, adminId, text, watchChanged)
     val replies = dispatch(context).ifEmpty {
         if (firstText) listOf(welcome(isAdmin = false)) else return
     }
@@ -38,14 +38,21 @@ internal fun java.sql.Connection.handleMessage(message: com.fasterxml.jackson.da
     }
 }
 
-internal fun routeUpdate(update: JsonNode, adminId: Long, deadlineMs: Long? = null) =
-    processUpdate(update, deadlineMs) {
+internal fun routeUpdate(update: JsonNode, adminId: Long, deadlineMs: Long? = null): Boolean {
+    var changed = false
+    val accepted = processUpdate(update, deadlineMs) {
+        changed = false
         when {
             update.has("callback_query") -> handleFeedbackButton(update.path("callback_query"), adminId)
             update.has("my_chat_member") -> recordMembership(update.path("my_chat_member"))
-            else -> handleMessage(update.path("message"), adminId)
+            else -> handleMessage(update.path("message"), adminId) { changed = true }
         }
     }
+
+    // Publish invalidation only after the rule change has committed.
+    if (accepted && changed) tickerping.ranking.topCache.invalidate()
+    return accepted
+}
 
 internal fun startTelegram(config: TelegramConfig) {
     val adminId = config.adminId

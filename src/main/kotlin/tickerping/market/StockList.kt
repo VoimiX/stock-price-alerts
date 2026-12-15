@@ -1,6 +1,8 @@
 package tickerping.market
 
+import java.nio.file.Files
 import java.sql.Connection
+import tickerping.config.appConfig
 import tickerping.config.defaultDailyThreshold
 import tickerping.http.json
 import tickerping.market.moex.MoexStockList
@@ -8,9 +10,10 @@ import tickerping.market.us.UsStockList
 import tickerping.persistence.change
 import tickerping.persistence.transaction
 
-internal abstract class StockList(val market: Market, private val resource: String) {
+internal abstract class StockList(val market: Market, private val fileName: String) {
     fun loadStocks(): Map<String, String> {
-        val stream = requireNotNull(javaClass.getResourceAsStream(resource)) { "Missing $resource" }
+        val resource = appConfig.monitoring.stockDir.resolve(fileName)
+        val stream = Files.newInputStream(resource)
         val stocks = stream.use { json.readTree(it).required("stocks") }
         require(stocks.isArray && !stocks.isEmpty) { "Empty or invalid stock list in $resource" }
         val names = mutableMapOf<String, String>()

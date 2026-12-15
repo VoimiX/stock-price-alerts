@@ -9,7 +9,6 @@ import tickerping.monitoring.quoteStatus
 import tickerping.persistence.rows
 import tickerping.ranking.TopPeriod
 import tickerping.ranking.topCache
-import tickerping.ranking.topMovers
 import tickerping.telegram.acceptDraft
 import tickerping.telegram.cancelDraft
 import tickerping.telegram.formatHealth
@@ -26,7 +25,7 @@ private fun Connection.marketIntro(): String {
         order by array_position(array['SBER','GAZP','LKOH','YDEX'], s.symbol), s.symbol limit 4""",
         Market.MOEX.name) { "${it.getString(1)} (${it.getString(2)})" }
     return buildString {
-        append("Для мониторинга мы отобрали ликвидные акции из первого котировального списка Мосбиржи.")
+        append("Основу списка составляют ликвидные акции из первого котировального списка Мосбиржи. В него также входят отдельные бумаги второго уровня.")
         if (examples.isNotEmpty()) append("\n\nСреди них — ${examples.joinToString(", ")}.")
         append("\nВесь список — /list.")
     }
@@ -59,7 +58,8 @@ internal enum class Access { PUBLIC, ADMIN, USER }
 internal class CommandContext(
     val chat: Long,
     val admin: Long,
-    val text: String
+    val text: String,
+    val watchChanged: () -> Unit = {}
 ) {
     val isAdmin = chat == admin
     val name = text.takeWhile { !it.isWhitespace() }
@@ -89,7 +89,7 @@ private fun singleReply(
 private val commands = buildList {
     for (period in TopPeriod.entries) {
         add(BotCommand(period.command, "Топ-5 за ${period.label}") {
-            topCache.get(period) { topMovers(it) }.ifEmpty { listOf("За ${period.label} нет данных о движениях от 1%.") }
+            topCache.get(period)
         })
     }
     add(singleReply("/list", "Список акций и пороги") { watchList() })
@@ -110,8 +110,8 @@ private val commands = buildList {
     add(singleReply("/user_stats", "Статистика пользователей", Access.ADMIN) { userStats() })
     add(singleReply("/health", "Состояние сервиса", Access.ADMIN) { formatHealth(healthReport()) })
     add(singleReply("/errors", "Последние 10 предупреждений и ошибок", Access.ADMIN) { errorLog.report() })
-    add(singleReply("/watch", "Добавить правило", Access.ADMIN) { editWatch(it.text, remove = false) })
-    add(singleReply("/remove", "Удалить правило", Access.ADMIN) { editWatch(it.text, remove = true) })
+    add(singleReply("/watch", "Добавить правило", Access.ADMIN) { editWatch(it.text, false, it.watchChanged) })
+    add(singleReply("/remove", "Удалить правило", Access.ADMIN) { editWatch(it.text, true, it.watchChanged) })
     add(singleReply("/cancel", "Отменить ввод") {
         if (cancelDraft(it.chat)) "Ввод отменён." else "Нет активного ввода."
     })

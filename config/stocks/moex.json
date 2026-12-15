@@ -11,6 +11,7 @@
         { "ticker": "CBOM", "name": "Московский кредитный банк" },
         { "ticker": "CHMF", "name": "Северсталь" },
         { "ticker": "CNRU", "name": "Циан" },
+        { "ticker": "DATA", "name": "Группа Аренадата" },
         { "ticker": "DOMRF", "name": "ДОМ.РФ" },
         { "ticker": "ELFV", "name": "ЭЛ5-Энерго" },
         { "ticker": "ENPG", "name": "Эн+ Груп" },

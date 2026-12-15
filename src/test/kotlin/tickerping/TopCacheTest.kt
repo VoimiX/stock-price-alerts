@@ -1,76 +1,143 @@
 package tickerping
 
-import java.util.concurrent.CyclicBarrier
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
+import kotlin.test.*
 import tickerping.ranking.TopCache
 import tickerping.ranking.TopCacheStats
 import tickerping.ranking.TopPeriod
 
 class TopCacheTest {
+    private var now = Instant.parse("2026-12-14T23:15:00Z")
+    private val clock = object : Clock() {
+        override fun instant() = now
+        override fun getZone() = ZoneOffset.UTC
+        override fun withZone(zone: java.time.ZoneId) = Clock.fixed(now, zone)
+    }
+    private val direct = Executor { it.run() }
+
     @Test
-    fun countsHitsAndMissesPerCommandSinceStartup() {
-        var seconds = 0L
-        val cache = TopCache { TimeUnit.SECONDS.toNanos(seconds) }
-        fun read(period: TopPeriod) = cache.get(period) { listOf(it.command) }
+    fun coldLoadAndBackgroundRefreshKeepUserStatsSeparate() {
+        val cache = TopCache(direct, clock) { _, _ -> emptyList() }
+        assertContains(cache.get(TopPeriod.WEEK).single(), "нет данных")
+        cache.refreshDue()
+        cache.get(TopPeriod.WEEK)
+        cache.invalidate()
+        assertEquals(TopCacheStats(1, 1), cache.stats()["/top_week"])
         assertEquals(TopCacheStats(0, 0), cache.stats()["/top"])
-        read(TopPeriod.DAY)
-        read(TopPeriod.WEEK)
-        seconds = 120
-        read(TopPeriod.DAY)
-        read(TopPeriod.WEEK)
-        cache.invalidate()
-        val expected = mapOf(
-            "/top" to TopCacheStats(0, 2),
-            "/top_week" to TopCacheStats(1, 1),
-            "/top_month" to TopCacheStats(0, 0)
-        )
-        assertEquals(expected, cache.stats())
-        assertEquals(expected, cache.stats())
     }
 
     @Test
-    fun expiresFromWriteAndKeepsPeriodsSeparate() {
-        var seconds = 0L
-        val cache = TopCache { TimeUnit.SECONDS.toNanos(seconds) }
-        fun read(period: TopPeriod) = cache.get(period) { listOf("$it@$seconds") }.single()
-        TopPeriod.entries.forEach { assertEquals("$it@0", read(it)) }
-        for ((period, expiry) in listOf(TopPeriod.DAY to 120L, TopPeriod.WEEK to 3600L, TopPeriod.MONTH to 7200L)) {
-            seconds = expiry - 1
-            assertEquals("$period@0", read(period))
-            seconds = expiry
-            assertEquals("$period@$seconds", read(period))
+    fun refreshesOnlyDuePeriodsWithoutAnyUserRequests() {
+        val start = now
+        val updated = mutableSetOf<TopPeriod>()
+        val cache = TopCache(direct, clock) { period, _ ->
+            updated.add(period)
+            listOf(period.command)
         }
-        cache.invalidate()
-        seconds++
-        TopPeriod.entries.forEach { assertEquals("$it@$seconds", read(it)) }
+        fun checkAt(seconds: Long, vararg periods: TopPeriod) {
+            now = start.plusSeconds(seconds)
+            updated.clear()
+            cache.refreshDue()
+            assertEquals(periods.toSet(), updated)
+        }
+        checkAt(0, TopPeriod.DAY, TopPeriod.WEEK, TopPeriod.MONTH)
+        checkAt(119)
+        checkAt(120, TopPeriod.DAY)
+        checkAt(3600, TopPeriod.DAY, TopPeriod.WEEK)
+        checkAt(7200, TopPeriod.DAY, TopPeriod.WEEK, TopPeriod.MONTH)
     }
 
     @Test
-    fun concurrentMissesLoadOnce() {
-        val cache = TopCache()
+    fun concurrentMissesShareOneCalculation() {
         val calls = AtomicInteger()
-        val start = CyclicBarrier(16)
         Executors.newFixedThreadPool(16).use { pool ->
-            val results = List(16) {
-                pool.submit<String> {
-                    start.await(5, TimeUnit.SECONDS)
-                    cache.get(TopPeriod.DAY) { listOf(calls.incrementAndGet().toString()) }.single()
+            Executors.newSingleThreadExecutor().use { loader ->
+                val cache = TopCache(loader, clock) { _, _ -> listOf(calls.incrementAndGet().toString()) }
+                val start = java.util.concurrent.CyclicBarrier(16)
+                val replies = List(16) {
+                    pool.submit<String> {
+                        start.await(5, TimeUnit.SECONDS)
+                        cache.get(TopPeriod.DAY).single()
+                    }
                 }
+                replies.forEach { assertEquals("1", it.get(6, TimeUnit.SECONDS)) }
+                assertEquals(1, calls.get())
             }
-            results.forEach { assertEquals("1", it.get(10, TimeUnit.SECONDS)) }
         }
-        assertEquals(1, calls.get())
     }
 
     @Test
-    fun retriesAfterFailure() {
-        val cache = TopCache()
-        assertFailsWith<IllegalStateException> { cache.get(TopPeriod.DAY) { error("Unavailable") } }
-        assertEquals("OK", cache.get(TopPeriod.DAY) { listOf("OK") }.single())
+    fun slowColdLoadContinuesAfterCallerStopsWaiting() {
+        val queue = java.util.concurrent.LinkedBlockingQueue<Runnable>()
+        val cache = TopCache(Executor { queue.add(it) }, clock) { _, _ -> listOf("loaded") }
+        Executors.newSingleThreadExecutor().use { pool ->
+            val response = pool.submit<String> { cache.get(TopPeriod.WEEK).single() }
+            val task = assertNotNull(queue.poll(2, TimeUnit.SECONDS))
+            try {
+                assertContains(response.get(3, TimeUnit.SECONDS), "пока не готов")
+            } finally {
+                task.run()
+            }
+            assertEquals(listOf("loaded"), cache.get(TopPeriod.WEEK))
+        }
+    }
+
+    @Test
+    fun bothMessagesAreTimestampedDuringOneSlowRefresh() {
+        val queue = java.util.ArrayDeque<Runnable>()
+        var round = 0
+        val cache = TopCache(Executor { if (round == 0) it.run() else queue.add(it) }, clock) { _, _ ->
+            if (round++ == 0) listOf("рост", "падение") else listOf("новые")
+        }
+        cache.get(TopPeriod.DAY)
+        now = now.plusSeconds(120)
+        repeat(16) {
+            val messages = cache.get(TopPeriod.DAY)
+            assertEquals(listOf("рост", "падение"), messages.map { it.substringBefore("\n") })
+            messages.forEach { assertContains(it, "15.12.2026 02:15:00 МСК") }
+        }
+        assertEquals(1, queue.size)
+        queue.remove().run()
+        assertEquals(listOf("новые"), cache.get(TopPeriod.DAY))
+    }
+
+    @Test
+    fun failureKeepsPreviousResultAndDoesNotBlockOtherPeriods() {
+        var fail = false
+        val cache = TopCache(direct, clock) { period, _ ->
+            if (fail && period == TopPeriod.WEEK) error("Unavailable")
+            listOf("OK")
+        }
+        cache.refreshDue()
+        now = now.plusSeconds(7200)
+        fail = true
+        assertFailsWith<IllegalStateException> { cache.refreshDue() }
+        fail = false
+        assertContains(cache.get(TopPeriod.WEEK).single(), "15.12.2026 02:15:00 МСК")
+        assertEquals(listOf("OK"), cache.get(TopPeriod.MONTH))
+        now = now.plusSeconds(30)
+        cache.refreshDue()
+        assertEquals(listOf("OK"), cache.get(TopPeriod.WEEK))
+    }
+
+    @Test
+    fun invalidatedDataCannotBeRepublished() {
+        lateinit var cache: TopCache
+        var first = true
+        cache = TopCache(direct, clock) { _, _ ->
+            if (first) {
+                first = false
+                cache.invalidate()
+                listOf("old")
+            } else listOf("new")
+        }
+        assertContains(cache.get(TopPeriod.DAY).single(), "пока не готов")
+        assertEquals(listOf("new"), cache.get(TopPeriod.DAY))
     }
 }

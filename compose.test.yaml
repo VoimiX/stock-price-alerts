@@ -18,6 +18,7 @@ services:
     working_dir: /app
     volumes:
       - ./src:/app/src:ro
+      - ./config/stocks:/app/config/stocks:ro
       - ./build.gradle.kts:/app/build.gradle.kts:ro
       - ./settings.gradle.kts:/app/settings.gradle.kts:ro
       - gradle-cache:/home/gradle/.gradle

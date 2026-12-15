@@ -13,7 +13,8 @@ internal class MonitoringConfig(
     val markets: Set<Market>,
     val retentionDays: Int,
     val alpacaKey: String,
-    val alpacaSecret: String
+    val alpacaSecret: String,
+    val stockDir: Path
 )
 
 internal class AppConfig(
@@ -60,7 +61,10 @@ internal class AppConfig(
             }
             return AppConfig(
                 DatabaseConfig(url, env["POSTGRES_PASSWORD"]), telegram,
-                MonitoringConfig(markets, priceRetentionDays(env["PRICE_RETENTION_DAYS"]), key, secret),
+                MonitoringConfig(
+                    markets, priceRetentionDays(env["PRICE_RETENTION_DAYS"]), key, secret,
+                    Path.of(env["STOCK_LIST_DIR"] ?: "config/stocks")
+                ),
                 bind, Path.of(env["TICKERPING_LOG_DIR"] ?: "logs"), admin
             )
         }

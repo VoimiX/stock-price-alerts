@@ -119,13 +119,13 @@ Each ranking sends up to five gainers and five losers in separate messages, gain
 
 MOEX rankings include daily Wilder RSI(14) and EMA(20) in rubles, plus the percentage by which the latest price is above or below the EMA. They use the last available minute close of each Moscow calendar day, including the latest partial day, with up to 45 prior calendar days of local history. Missing days are skipped. These values can differ from official session closes or indicators with a longer warm-up. RSI requires 15 prices and is omitted for a flat series. EMA starts with the mean of the first 20 daily prices and gives each subsequent price a weight of 2/21. Changing the ranking period changes the price comparison only.
 
-Caffeine caches each ranking in memory from the time it is calculated. Changing a rule through the bot clears all three rankings. The `topCache` section of the health report shows hits and misses per command since startup.
+A single background worker warms all three Caffeine caches at startup and checks for due refreshes every five seconds. On a cold miss, Telegram requests the same background calculation and waits up to one second. Concurrent requests share the calculation. During a slow or failed refresh, each message includes the previous calculation time in Moscow. Failed refreshes retry after 30 seconds. A committed rule change clears all three rankings. Until the first successful calculation, the bot asks the user to retry. The `topCache` section of the health report shows hits and misses per command since startup.
 
 ## Watchlists
 
-The December 11, 2026 snapshot contains 64 stocks from the first MOEX listing level and one share class for each of the 25 largest companies by market capitalization listed on Nasdaq or NYSE.
+The MOEX watchlist contains 64 stocks from the first listing level plus Arenadata (DATA) from the second level. The US watchlist contains one share class for each of the 25 largest companies by market capitalization listed on Nasdaq or NYSE.
 
-Each entry in the `stocks` array contains a `ticker` and a company `name`. Edit [moex.json](src/main/resources/universe/moex.json) or [us.json](src/main/resources/universe/us.json) and rebuild the image to change the lists. TickerPing reads them when monitoring starts. It makes no network requests for the list of companies or their market capitalizations. Alpaca credentials are used for US quotes.
+Each entry in the `stocks` array contains a `ticker` and a company `name`. Edit [moex.json](config/stocks/moex.json) or [us.json](config/stocks/us.json) and restart the app with `docker compose restart app`. No rebuild is needed. Compose mounts the directory read-only. For a standalone deployment, set `STOCK_LIST_DIR` to the directory containing both files (default `config/stocks` relative to the working directory). TickerPing reads them when monitoring starts. It makes no network requests for the list of companies or their market capitalizations. Alpaca credentials are used for US quotes.
 
 Each listed ticker gets a daily ±2% rule. Removing a ticker from a file removes its automatic rule. Manual rules and exclusions made with `/remove` survive restarts.
 

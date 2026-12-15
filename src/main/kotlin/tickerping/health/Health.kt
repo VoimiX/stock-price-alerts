@@ -75,7 +75,7 @@ internal fun healthReport(): Map<String, Any?> {
     report["workers"] = snapshot.mapValues { (name, pulse) ->
         val state = if (name == "prices-${Market.MOEX}" && probe != null) HealthState.DOWN else pulse.state(now.epochSecond)
         // A slow optional snapshot must not mark the entire service DOWN.
-        states.add(if (name == "database-metrics" && state == HealthState.DOWN) HealthState.DEGRADED else state)
+        states.add(if ((name == "database-metrics" || name == "rankings") && state == HealthState.DOWN) HealthState.DEGRADED else state)
         mapOf("status" to state, "lastSuccessAt" to pulse.lastSuccess?.let { Instant.ofEpochSecond(it).toString() },
             "consecutiveErrors" to pulse.consecutiveErrors, "timeoutSeconds" to pulse.timeout)
     }
