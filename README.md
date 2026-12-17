@@ -36,6 +36,16 @@ TickerPing uses the `tp` schema. On upgrade, stop older instances before startin
 
 ## Admin dashboard
 
+### Failed sign-ins
+
+The dashboard's **Входы** tab (`/admin/#logins`) reads `GET /admin/api/login-failures` with the same Basic authentication as the dashboard. It lists 15 failures per page, newest first. Pass the last ID as `?before=ID` for older entries. An initial request without credentials only triggers the browser challenge. Each rejected request with a nonempty Authorization header generates one event, so repeated requests can produce multiple entries. Requests blocked by nginx before reaching the app are outside this log.
+
+Only the timestamp, username (up to 128 characters), IP and country code are stored alongside the event ID. The dashboard displays Moscow time. Passwords and authorization headers are never persisted. The daily cleanup removes events older than 30 days. The log is separate from Telegram and the normal stats payload.
+
+For country detection install Ubuntu's `libnginx-mod-http-geoip2`, download [DB-IP Country Lite](https://db-ip.com/db/download/ip-to-country-lite) in MMDB format, verify the published checksum of the uncompressed file and place it at `/var/lib/tickerping-geo/country.mmdb` outside the repository. Replace the file atomically each month. The example nginx config checks for replacements hourly. Run `nginx -t` before reloading. Bind the JVM to loopback and overwrite both `X-Real-IP` and `X-Geo-Country` at the local proxy. Only loopback peers are trusted. Country is an estimate based on the connecting IP. SVG flags come from [flag-icons](https://github.com/lipis/flag-icons) and are bundled locally.
+
+### Setup
+
 The separate React client lives in `dashboard/`. Build it with `npm ci --prefix dashboard` and `npm run build --prefix dashboard` before running Gradle. Docker builds the client automatically. The JVM serves the bundled UI at `/admin/` and a read-only JSON snapshot at `GET /admin/api/stats`. Both require HTTP Basic authentication. Set `ADMIN_USER` and `ADMIN_PASSWORD` through the service environment. Leave both unset to disable the dashboard. Never store credentials in the client or commit environment files.
 
 Keep the application port private. Use a TLS reverse proxy for remote access. The [example nginx configuration](dashboard/nginx.conf.example) assumes an existing certificate and exposes only dashboard routes and ACME challenges. Configure automatic renewal and reload nginx after renewal. The browser refreshes the snapshot every minute.

@@ -4,6 +4,10 @@ server {
     location ^~ /.well-known/acme-challenge/ { root /var/www/tickerping-acme; }
     location / { return 404; }
 }
+geoip2 /var/lib/tickerping-geo/country.mmdb {
+    auto_reload 1h;
+    $tp_country country iso_code;
+}
 limit_req_zone $binary_remote_addr zone=tp_admin:1m rate=5r/s;
 server {
     listen 443 ssl default_server;
@@ -13,11 +17,13 @@ server {
     ssl_protocols TLSv1.2 TLSv1.3;
     server_tokens off;
     access_log off;
-    location ~ ^/admin(/(app\.css|app\.js|api/stats)?)?$ {
+    location ~ ^/admin(/(app\.css|app\.js|flags/[a-z][a-z]\.svg|api/stats|api/login-failures)?)?$ {
         limit_req zone=tp_admin burst=20 nodelay;
         limit_req_status 429;
         limit_except GET { deny all; }
         proxy_set_header Host 127.0.0.1;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Geo-Country $tp_country;
         proxy_pass_request_body off;
         proxy_set_header Content-Length "";
         proxy_pass http://127.0.0.1:8080;

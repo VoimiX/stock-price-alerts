@@ -95,16 +95,22 @@ internal fun registerDashboard(server: HttpServer, admin: AdminConfig) {
             }
             val header = ex.requestHeaders.getFirst("Authorization").orEmpty()
             if (!header.startsWith("Basic ", true) || !MessageDigest.isEqual(auth, header.drop(6).toByteArray())) {
+                recordFailedLogin(ex, header)
                 ex.responseHeaders.set("WWW-Authenticate", "Basic realm=\"TickerPing\", charset=\"UTF-8\"")
                 return@use status(401)
             }
             if (ex.requestMethod != "GET") return@use status(405)
             val path = ex.requestURI.rawPath
-            val data = if (path == "/admin/api/stats") {
+            val data = if (path == "/admin/api/stats" || path == "/admin/api/login-failures") {
                 ex.responseHeaders.set("Content-Type", "application/json")
                 try {
                     val query = ex.requestURI.rawQuery
-                    val data = if (query?.startsWith("history=") == true)
+                    val data = if (path == "/admin/api/login-failures") {
+                        val before = if (query == null) Long.MAX_VALUE else
+                            query.takeIf { it.startsWith("before=") }?.substringAfter('=')?.toLongOrNull()
+                                ?.takeIf { it > 0 } ?: return@use status(400)
+                        failedLogins(before)
+                    } else if (query?.startsWith("history=") == true)
                         tickerping.health.metricHistory(query.substringAfter('=')) ?: return@use status(400)
                     else dashboardData()
                     json.writeValueAsBytes(data)
@@ -114,7 +120,8 @@ internal fun registerDashboard(server: HttpServer, admin: AdminConfig) {
                 }
             } else {
                 val file = if (path == "/admin" || path == "/admin/") "index.html" else path.removePrefix("/admin/")
-                val type = files[file] ?: return@use status(404)
+                val type = files[file] ?: if (file.matches(Regex("flags/[a-z]{2}[.]svg"))) "image/svg+xml"
+                    else return@use status(404)
                 ex.responseHeaders.set("Content-Type", "$type; charset=utf-8")
                 AdminConfig::class.java.getResourceAsStream("/admin/$file")?.use { it.readBytes() }
                     ?: return@use status(404)

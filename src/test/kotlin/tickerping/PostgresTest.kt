@@ -23,7 +23,7 @@ abstract class PostgresTest {
         assumeTrue("Run with compose.test.yaml", System.getenv("JDBC_URL") == TEST_URL)
         initialize()
         transaction {
-            change("truncate rsi_state, api_latency, metric_samples, delivery_daily, gateway_receipts, bot_cursor, failed_updates, bot_users, feedback, feedback_drafts, messages, message_delivery, prices, stocks, watches, muted, quote_polls, recovery")
+            change("truncate admin_login_failures, rsi_state, api_latency, metric_samples, delivery_daily, gateway_receipts, bot_cursor, failed_updates, bot_users, feedback, feedback_drafts, messages, message_delivery, prices, stocks, watches, muted, quote_polls, recovery")
         }
     }
 

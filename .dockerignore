@@ -8,3 +8,5 @@ logs/
 dashboard/node_modules/
 src/main/resources/admin/
 .dashboard.env
+*.mmdb
+*.mmdb.gz

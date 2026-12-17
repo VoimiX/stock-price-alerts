@@ -5,6 +5,7 @@
   },
   "dependencies": {
     "esbuild": "0.28.1",
+    "flag-icons": "7.9.0",
     "lucide-react": "0.577.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"

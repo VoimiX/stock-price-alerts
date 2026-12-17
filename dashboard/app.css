@@ -5,11 +5,20 @@ button,select,.brand,.admin,.nav,nav,.tools,.heading,.split,.range,.label,.row,.
 button:hover,select:hover{color:var(--blue)}button:focus-visible,select:focus-visible{outline:2px solid #6395ff;outline-offset:2px}
 header{background:white;border-bottom:1px solid var(--line)}
 main,.nav{width:min(1190px,93%);margin:auto}
-.nav{height:74px;gap:6%}
+.nav{height:74px;gap:3%}
+.logins{display:grid;gap:14px;min-width:0}
+.logins .country{display:inline-flex;align-items:center;gap:9px}
+.country img{border-radius:3px;box-shadow:0 0 0 1px var(--line)}
+.logins a{font-size:12px;color:var(--gray)}
+.logins td{font-variant-numeric:tabular-nums}
+.logins button:disabled{opacity:.42;cursor:default}
+.logins .split{flex-wrap:wrap}
+@media(min-width:741px){.logins td,.logins th{text-align:left;width:25%}}
+@media(max-width:740px){.logins td:before{flex:none}.logins td{text-align:right}.logins bdi{min-width:0}}
 .brand{font-size:21px;font-weight:750;letter-spacing:-.7px;gap:10px}
 .brand span,.admin span,.label span,.refresh,.ring,.ring div{display:grid;place-items:center}
 .brand span{background:#1e5def;color:white;width:36px;height:36px;border-radius:11px}
-nav{height:100%;gap:24px}
+nav{height:100%;gap:14px}
 nav button{height:100%;padding:3px 3px 0;border-bottom:3px solid transparent;color:var(--gray);font-weight:550}
 nav [aria-current]{border-color:var(--blue);color:var(--blue)}
 .admin{margin-left:auto;font-size:13px;color:var(--gray)}
@@ -123,10 +132,10 @@ footer{padding:22px 0 34px;font-size:12px}
 .noSamples{display:grid;place-items:center;min-height:180px;color:var(--gray);text-align:center}
 .gateway strong{font-size:clamp(20px,2.4vw,30px);overflow-wrap:anywhere}
 .gateway .label{flex-wrap:wrap}
-@media(max-width:1100px){.nav{column-gap:2%}nav{gap:9px}.admin{font-size:0}}
-@media(max-width:860px){nav button{flex-direction:column;justify-content:center;gap:3px;font-size:12px}}
-@media(max-width:740px){nav{gap:0}.history .range button{padding:7px 10px}.readout small{width:100%}}
-@media(max-width:380px){nav button{font-size:10px;padding-inline:0}.history .range button{padding:7px}.gateway .label{font-size:12px}}
+@media(max-width:1190px){.nav{column-gap:2%}nav{gap:9px}.admin{font-size:0}}
+@media(max-width:960px){nav button{flex-direction:column;justify-content:center;gap:3px;font-size:12px}}
+@media(max-width:740px){nav{gap:0;overflow-x:auto;min-width:0}.history .range button{padding:7px 10px}.readout small{width:100%}}
+@media(max-width:460px){nav button{font-size:10px;padding-inline:0}.history .range button{padding:7px}.gateway .label{font-size:12px}}
 
 .history .trend:last-child{grid-column:1/-1}
 .db-change{display:block;margin-top:6px}

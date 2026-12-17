@@ -36,6 +36,48 @@ class DashboardTest : PostgresTest() {
     }
 
     @Test
+    fun failedLoginsArePrivateAndExcludeChallengesAndPasswords() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        registerDashboard(server, AdminConfig("test", "test"))
+        server.start()
+        try {
+            val client = HttpClient.newHttpClient()
+            fun get(path: String, credentials: String? = "test:test"): HttpResponse<String> {
+                val req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:${server.address.port}/admin/$path"))
+                    .header("X-Real-IP", "2001:db8::1").header("X-Geo-Country", "NL")
+                if (credentials != null) req.header("Authorization", "Basic " +
+                    java.util.Base64.getEncoder().encodeToString(credentials.toByteArray()))
+                return client.send(req.build(), HttpResponse.BodyHandlers.ofString())
+            }
+            val path = "api/login-failures"
+            assertEquals(401, get(path, null).statusCode())
+            assertEquals(0, json.readTree(get(path).body())["items"].size())
+            assertEquals(401, get("", "Иван:secret:extra").statusCode())
+            val report = get(path)
+            assertEquals(200, report.statusCode())
+            assertFalse(report.body().contains("secret"))
+            val item = json.readTree(report.body())["items"].single()
+            assertEquals("Иван", item["login"].asText())
+            assertEquals("NL", item["country"].asText())
+            assertEquals("2001:db8::1", item["ip"].asText())
+            assertFalse(get("api/stats").body().contains("Иван"))
+            assertEquals(400, get("$path?before=-1").statusCode())
+            transaction {
+                change("insert into admin_login_failures(ip) select '127.0.0.1'::inet from generate_series(1,15)")
+                change("insert into admin_login_failures(ip,attempted_at) values ('127.0.0.1',now()-interval '31 days')")
+            }
+            val page = json.readTree(get(path).body())
+            assertTrue(page["more"].asBoolean())
+            val cursor = page["items"].last()["id"].asLong()
+            val next = json.readTree(get("$path?before=$cursor").body())
+            assertEquals(item, next["items"].single())
+            assertFalse(next["more"].asBoolean())
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
     fun protectedStatsCountAttemptsWithoutPersonalData() {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         registerDashboard(server, AdminConfig("test", "test"))

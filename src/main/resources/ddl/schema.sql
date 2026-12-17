@@ -1,6 +1,15 @@
 create schema if not exists tp;
 set search_path to tp;
 
+create table if not exists admin_login_failures (
+    id bigint generated always as identity primary key,
+    attempted_at timestamptz not null default now(),
+    login varchar(128),
+    ip inet not null,
+    country varchar(2)
+);
+create index if not exists admin_login_failures_time on admin_login_failures(attempted_at);
+
 create table if not exists stocks (
     id integer generated always as identity primary key,
     market text not null,

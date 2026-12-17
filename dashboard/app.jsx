@@ -1,10 +1,10 @@
 import {useState,useEffect,useRef} from 'react'
 import {createRoot} from 'react-dom/client'
-import {Activity,LayoutGrid,Send,Users,Server,RefreshCw,CalendarDays,Bell,TriangleAlert,Inbox,UserPlus,MessageSquare,ArrowUpRight,ChartNoAxesCombined,CheckCircle2,Database,Cpu,MemoryStick,Clock3} from 'lucide-react'
+import {ShieldAlert,Activity,LayoutGrid,Send,Users,Server,RefreshCw,CalendarDays,Bell,TriangleAlert,Inbox,UserPlus,MessageSquare,ArrowUpRight,ChartNoAxesCombined,CheckCircle2,Database,Cpu,MemoryStick,Clock3} from 'lucide-react'
 import History from './History'
 import './app.css'
 
-const tabs = [['Обзор',LayoutGrid],['Сообщения',Send],['Аудитория',Users],['Система',Server],['Gateway',Activity]]
+const tabs = [['Обзор',LayoutGrid],['Сообщения',Send],['Аудитория',Users],['Система',Server],['Gateway',Activity],['Входы',ShieldAlert]]
 const metrics = {sent:'Отправлено', users:'Новые пользователи', errors:'Ошибки отправки'}
 const fmt = n => n == null ? '—' : n.toLocaleString('ru-RU')
 const date = d => d.slice(5).split('-').reverse().join('.')
@@ -170,11 +170,50 @@ function Page({data,tab,days,go}){
             </article></div></>:<div className="wide">{daily}<section>{ring}<Table title="Ошибки отправки" cols={['Дата','Причина','Попытки']} rows={errors.map(e=>[date(e.date),e.reason,e.total])} empty="Ошибок за период нет"/></section></div>}
     </>
 }
+const countries=new Intl.DisplayNames(['ru'],{type:'region',fallback:'none'})
+function Country({code}){
+    if(!code||!/^[A-Z]{2}$/.test(code)||!countries.of(code))return 'Не определена'
+    return <span className="country"><img alt="" width="24" height="18" src={'/admin/flags/'+code.toLowerCase()+'.svg'}
+        onError={e=>e.currentTarget.hidden=true}/>{countries.of(code)}</span>
+}
+
+function LoginFailures({updated}){
+    const [pages,setPages]=useState([]),[result,setResult]=useState(null),[error,setError]=useState(false)
+    const before=pages.at(-1)
+    useEffect(()=>{
+        const controller=new AbortController()
+        setError(false)
+        fetch('/admin/api/login-failures'+(before?'?before='+before:''),{
+            cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)])
+        }).then(r=>{if(!r.ok)throw Error();return r.json()})
+            .then(data=>{if(!controller.signal.aborted)setResult(data)})
+            .catch(()=>{if(!controller.signal.aborted)setError(true)})
+        return ()=>controller.abort()
+    },[before,updated])
+    function move(next){setResult(null);setPages(next);window.scrollTo(0,0)}
+    return <section className="logins">
+        <small>Последние 30 дней · Время московское · Страна определена по IP</small>
+        {error?<div role="alert">Не удалось загрузить журнал. Нажмите «Обновить».</div>:!result?<p>Загрузка журнала…</p>:
+            <Table title="Неудачные входы" cols={['Дата и время','Логин','IP-адрес','Страна']}
+                rows={result.items.map(item=>[incidentTime(Date.parse(item.time)/1000),
+                    <bdi>{item.login??'Не указан'}</bdi>,item.ip,<Country code={item.country}/>])}
+                empty="За этот период неудачных входов нет"/>}
+        <div className="split">
+            <a href="https://db-ip.com/" target="_blank" rel="noreferrer">IP Geolocation by DB-IP</a>
+            <div className="range">
+                <button disabled={!pages.length} onClick={()=>move(pages.slice(0,-1))}>Назад</button>
+                <span>{pages.length+1}</span>
+                <button disabled={error||!result?.more} onClick={()=>move([...pages,result.items.at(-1).id])}>Далее</button>
+            </div>
+        </div>
+    </section>
+}
+
 function App(){
-    const [tab,setTab]=useState(Math.max(0,['','messages','users','system','gateway'].indexOf(location.hash.slice(1))))
+    const [tab,setTab]=useState(Math.max(0,['','messages','users','system','gateway','logins'].indexOf(location.hash.slice(1))))
     const [days,period]=useState(7),[data,set]=useState(null),[error,fail]=useState(''),[busy,wait]=useState(false)
     const loading=useRef(false)
-    function go(n){setTab(n);location.hash=['','messages','users','system','gateway'][n];window.scrollTo(0,0)}
+    function go(n){setTab(n);location.hash=['','messages','users','system','gateway','logins'][n];window.scrollTo(0,0)}
     async function refresh(){
         if(loading.current)return
         loading.current=true;wait(true)
@@ -186,7 +225,7 @@ function App(){
         finally{loading.current=false;wait(false)}
     }
     useEffect(()=>{refresh();const id=setInterval(refresh,60000)
-        window.onhashchange=()=>setTab(Math.max(0,['','messages','users','system','gateway'].indexOf(location.hash.slice(1))))
+        window.onhashchange=()=>setTab(Math.max(0,['','messages','users','system','gateway','logins'].indexOf(location.hash.slice(1))))
         return ()=>clearInterval(id)},[])
     return <><header><div className="nav"><div className="brand"><span><Activity size={23} strokeWidth={2.6}/></span>TickerPing</div>
         <nav>{tabs.map(([text,Icon],i)=><button key={i} onClick={()=>go(i)} aria-current={tab===i?'page':undefined}><Icon size={17}/>{text}</button>)}</nav>
@@ -196,7 +235,7 @@ function App(){
             <div className="tools">{tab<3&&<div className="range"><CalendarDays size={16}/>{[7,14,30].map(n=><button key={n} aria-pressed={days===n} onClick={()=>period(n)}>{n} дн.</button>)}</div>}
             <button aria-label="Обновить" title="Обновить" className="refresh" disabled={busy} onClick={refresh}><RefreshCw size={17}/></button></div>
         </div>{error&&<div role="alert">{error} <button onClick={refresh}>Повторить</button></div>}
-        {data&&<Page key={tab} data={data} tab={tab} days={days} go={go}/>}
+        {tab===5?<LoginFailures updated={data?.health.time}/>:data&&<Page key={tab} data={data} tab={tab} days={days} go={go}/>}
         <footer><span>TickerPing · Telegram</span>Автообновление раз в минуту</footer></main></>
 }
 createRoot(document.getElementById('root')).render(<App/>)
