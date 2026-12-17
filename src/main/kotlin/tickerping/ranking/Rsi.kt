@@ -78,23 +78,52 @@ internal fun Connection.rsiReport(): String {
         left join stocks s on w.symbol=s.market || ':' || s.symbol
         left join rsi_state r on r.stock_id=s.id
         where w.symbol like ? order by r.rsi, w.symbol""", Market.MOEX.symbol("%")) {
-        Triple(it.getString(1).substringAfter(':'), it.getObject(2) as Double?, it.getLong(3))
+        RsiRow(it.getString(1).substringAfter(':'), it.getObject(2) as Double?, it.getLong(3))
     }
+    return formatRsi(values)
+}
+
+internal data class RsiRow(val ticker: String, val value: Double?, val ts: Long)
+
+private fun stockCount(n: Int): String = when {
+    n % 100 in 11..14 -> "$n акций"
+    n % 10 == 1 -> "$n акция"
+    n % 10 in 2..4 -> "$n акции"
+    else -> "$n акций"
+}
+
+private fun quoteRange(first: Long, last: Long): String {
+    val start = quoteTime.format(Instant.ofEpochSecond(first))
+    val end = quoteTime.format(Instant.ofEpochSecond(last))
+    return when {
+        start == end -> start
+        start.substringBefore(' ') == end.substringBefore(' ') ->
+            start.substringBefore(' ') + " · " + start.substringAfter(' ') + "–" + end.substringAfter(' ')
+        else -> "$start–$end"
+    }
+}
+
+internal fun formatRsi(values: List<RsiRow>): String {
     if (values.isEmpty()) return "Список акций MOEX пуст."
-    val available = values.mapNotNull { (ticker, value, ts) -> value?.let { Triple(ticker, it, ts) } }
+    val available = values.filter { it.value != null }
     return buildString {
-        append("RSI(14) · MOEX · дневной")
-        fun group(title: String, entries: List<Triple<String, Double, Long>>) {
-            append("\n\n$title")
-            if (entries.isEmpty()) append("\nНет акций")
-            for ((ticker, value, ts) in entries) {
-                append("\n$ticker · RSI ${value.display()} · ${quoteTime.format(Instant.ofEpochSecond(ts))}")
-            }
-        }
+        append("RSI(14) · MOEX · Дневной")
         if (available.isNotEmpty()) {
-            group("Перепроданность ≤ 30", available.filter { it.second <= 30 })
-            group("Перекупленность ≥ 70", available.filter { it.second >= 70 }.asReversed())
-            append("\n\nВремя котировок по Москве. Выход из зон — на 32 и 68.")
+            val latest = available.maxOf { it.ts }
+            val cutoff = latest - 1800
+            val first = available.filter { it.ts >= cutoff }.minOf { it.ts }
+            append("\n🕒 ${quoteRange(first, latest)} МСК")
+
+            fun group(title: String, entries: List<RsiRow>) {
+                append("\n\n$title · ${stockCount(entries.size)}")
+                if (entries.isEmpty()) append("\nНет акций")
+                for ((ticker, value, ts) in entries) {
+                    append("\n$ticker · ${requireNotNull(value).display()}")
+                    if (ts < cutoff) append(" · ${quoteTime.format(Instant.ofEpochSecond(ts))}")
+                }
+            }
+            group("🟢 Перепроданность ≤ 30", available.filter { it.value!! <= 30 })
+            group("🔴 Перекупленность ≥ 70", available.filter { it.value!! >= 70 }.asReversed())
         }
         if (available.size < values.size) append("\n\nНет данных RSI для ${values.size - available.size} из ${values.size} бумаг.")
     }

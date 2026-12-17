@@ -48,7 +48,7 @@ class RsiTest : PostgresTest() {
         seed()
         update(1, "90")
         val text = report()
-        assertContains(text, "SBER · RSI")
+        assertContains(text, "SBER · ")
         val payload = OutgoingMessage(text, null, null, null, "2").telegramPayload("1")
         assertContains(payload["entities"].toString(), "stocks/SBER/")
         assertTrue(messages().isEmpty())
@@ -87,5 +87,32 @@ class RsiTest : PostgresTest() {
         assertEquals(listOf(0L, 5L), transaction {
             rows("select coalesce(chat_id,0) from messages order by id") { it.getLong(1) }
         })
+    }
+
+    @Test
+    fun compactReportMarksOnlyStaleRowsAndExtremeValues() {
+        val t = Instant.parse("2026-12-17T19:52:00Z").epochSecond
+        val text = formatRsi(listOf(RsiRow("X5", 15.7, t), RsiRow("GAZP", 20.0, t - 1800),
+            RsiRow("SBER", 80.0, t), RsiRow("VKCO", 80.1, t - 1860)))
+        assertContains(text, "🕒 17.12 · 22:22–22:52 МСК")
+        assertContains(text, "🟢 Перепроданность ≤ 30 · 2 акции\nX5 · 15,7\nGAZP · 20,0\n\n")
+        assertContains(text, "🔴 Перекупленность ≥ 70 · 2 акции\nVKCO · 80,1 · 17.12 22:21\nSBER · 80,0")
+        val payload = OutgoingMessage(text, null, null, null, "2").telegramPayload("1")
+        val entities = payload["entities"] as List<*>
+        fun spans(type: String) = entities.filterIsInstance<Map<*, *>>().filter { it["type"] == type }.map {
+            val start = it["offset"] as Int
+            text.substring(start, start + (it["length"] as Int))
+        }
+        assertEquals(listOf("X5", "GAZP", "VKCO", "SBER"), spans("text_link"))
+        assertEquals(listOf("15,7", "80,1"), spans("bold").filter { ',' in it })
+    }
+
+    @Test
+    fun singleTimeAndEmptyZone() {
+        val t = Instant.parse("2026-12-17T19:52:00Z").epochSecond
+        val text = formatRsi(List(21) { RsiRow("T$it", 25.0, t) })
+        assertContains(text, "🕒 17.12 22:52 МСК")
+        assertContains(text, "30 · 21 акция")
+        assertContains(text, "70 · 0 акций\nНет акций")
     }
 }
