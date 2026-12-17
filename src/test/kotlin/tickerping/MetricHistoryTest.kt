@@ -7,8 +7,28 @@ import tickerping.persistence.change
 import tickerping.persistence.transaction
 import tickerping.health.metricHistory
 import tickerping.health.saveMetrics
+import tickerping.health.resourceAverages
+import tickerping.health.ResourceAverage
+import tickerping.telegram.formatLinuxMetrics
 
 class MetricHistoryTest : PostgresTest() {
+    @Test fun twoHourAveragesIgnoreMissingMeasurementsAndOldSamples() {
+        val result = transaction {
+            change("""insert into metric_samples(ts,process_cpu,cpu,ram,db_bytes,active,hits,misses)
+                values (?,99,99,999,1,0,0,0),(?,null,2,200000000,1,0,0,0),
+                (?,1,4,400000000,1,0,0,0),(?,3,null,null,1,0,0,0)""",
+                start - 7200, start - 7140, start - 60, start)
+            resourceAverages(start)
+        }
+        assertEquals(ResourceAverage(2.0, 2), result.processCpu)
+        assertEquals(ResourceAverage(3.0, 2), result.environmentCpu)
+        assertEquals(ResourceAverage(300000000.0, 2), result.ram)
+        val text = formatLinuxMetrics(mapOf("ramTotalBytes" to 600000000L), result)
+        kotlin.test.assertContains(text, "Среднее за последние 2 ч")
+        kotlin.test.assertContains(text, "CPU · приложение 2,0% (2 зам.), окружение 3,0%")
+        kotlin.test.assertContains(text, "RAM · 300 МБ (50,0%)")
+    }
+
     @Test fun databaseChangeUsesDayOldSampleEvenOnHourlyChart() {
         transaction {
             change("""insert into metric_samples(ts,db_bytes,active,hits,misses)

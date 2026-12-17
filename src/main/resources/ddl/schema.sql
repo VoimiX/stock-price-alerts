@@ -142,6 +142,8 @@ create table if not exists metric_samples (
     misses bigint not null
 );
 
+alter table metric_samples add column if not exists process_cpu real;
+
 create table if not exists api_latency (
     ts bigint not null references metric_samples(ts) on delete cascade,
     ms integer not null,

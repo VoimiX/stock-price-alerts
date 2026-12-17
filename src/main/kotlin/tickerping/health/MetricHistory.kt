@@ -2,6 +2,7 @@ package tickerping.health
 
 import com.sun.net.httpserver.Filter
 import com.sun.net.httpserver.HttpExchange
+import java.sql.Connection
 import java.time.Instant
 import tickerping.persistence.activeConnections
 import tickerping.persistence.change
@@ -34,6 +35,30 @@ internal object ApiTiming : Filter() {
     }
 }
 
+internal data class ResourceAverage(val value: Double?, val samples: Int)
+internal data class ResourceAverages(
+    val measuredAt: Long,
+    val processCpu: ResourceAverage,
+    val environmentCpu: ResourceAverage,
+    val ram: ResourceAverage
+)
+
+@Volatile
+private var lastAverages: ResourceAverages? = null
+
+internal fun recentAverages(now: Long) = lastAverages?.takeIf { now - it.measuredAt in 0..120 }
+
+internal fun Connection.resourceAverages(now: Long): ResourceAverages =
+    rows("""select avg(app), count(app), avg(host), count(host), avg(memory), count(memory)
+        from (
+            select avg(process_cpu) app, avg(cpu) host, avg(ram) memory
+            from metric_samples where ts > ? and ts <= ?
+            group by ts / 60
+        ) minutes""", now - 7200, now) { row ->
+        fun metric(i: Int) = ResourceAverage((row.getObject(i) as? Number)?.toDouble(), row.getInt(i + 1))
+        ResourceAverages(now, metric(1), metric(3), metric(5))
+    }.single()
+
 internal fun startMetricHistory() {
     var previous = 0L
     var hits = 0L
@@ -58,13 +83,14 @@ internal fun startMetricHistory() {
 
 internal fun saveMetrics(now: Long, peak: Int, hits: Long, misses: Long, bins: Map<Int, Long>) {
     val r = resources()
-    transaction {
+    lastAverages = transaction {
         createStatement().use { it.execute("set local statement_timeout = '3s'") }
-        change("""insert into metric_samples(ts,cpu,ram,swap,db_bytes,active,hits,misses)
-            values (?,nullif(?::real,-1),nullif(?::bigint,-1),nullif(?::bigint,-1),pg_database_size(current_database()),?,?,?)
+        change("""insert into metric_samples(ts,process_cpu,cpu,ram,swap,db_bytes,active,hits,misses)
+            values (?,nullif(?::real,-1),nullif(?::real,-1),nullif(?::bigint,-1),nullif(?::bigint,-1),pg_database_size(current_database()),?,?,?)
             on conflict(ts) do update set active=greatest(metric_samples.active,excluded.active),
             hits=metric_samples.hits+excluded.hits, misses=metric_samples.misses+excluded.misses""",
-            now, r["environmentCpuPercent"] ?: -1, r["ramUsedBytes"] ?: -1, r["swapUsedBytes"] ?: -1, peak, hits, misses)
+            now, r["processCpuPercent"] ?: -1, r["environmentCpuPercent"] ?: -1, r["ramUsedBytes"] ?: -1,
+            r["swapUsedBytes"] ?: -1, peak, hits, misses)
         if (bins.isNotEmpty()) prepareStatement("""insert into api_latency values (?,?,?)
             on conflict(ts,ms) do update set requests=api_latency.requests+excluded.requests""").use { ps ->
             for ((ms, count) in bins) {
@@ -76,6 +102,7 @@ internal fun saveMetrics(now: Long, peak: Int, hits: Long, misses: Long, bins: M
             ps.executeBatch()
         }
         change("delete from metric_samples where ts < ?", now - 30 * 86400)
+        resourceAverages(now)
     }
 }
 

@@ -63,6 +63,7 @@ internal fun healthReport(): Map<String, Any?> {
         "time" to now.toString(),
         "uptimeSeconds" to ManagementFactory.getRuntimeMXBean().uptime / 1000,
         "resources" to resources(),
+        "resourceAverages2h" to recentAverages(now.epochSecond),
         "topCache" to topCache.stats(),
         "monitoringEnabled" to workers.keys.any { it.startsWith("prices-") }
     )
