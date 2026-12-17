@@ -114,7 +114,7 @@ function Page({data,tab,days,go}){
     const sent=sum('sent'),alerts=sum('alert'),top=sum('top'),q=h.queue||{},res=h.resources
     const label='За '+days+' дн.'
     const latest=rows.slice().reverse()
-    const system=[['PostgreSQL',h.database.status],...Object.entries(h.workers).map(([k,v])=>[({'metric-history':'История метрик','delivery':'Dispatcher','database-metrics':'Статистика БД','price-cleanup':'Очистка котировок','telegram':'Telegram'})[k]||k.replace('prices-','Котировки '),v.status])]
+    const system=[['PostgreSQL',h.database.status],...Object.entries(h.workers).map(([k,v])=>[({'metric-history':'История метрик','delivery':'Dispatcher','database-metrics':'Статистика БД','price-cleanup':'Очистка котировок','telegram':'Telegram','rankings':'Rankings','rsi':'Rsi'})[k]||k.replace('prices-','Котировки '),v.status])]
     const status=<article><div className="split"><h2>Состояние сервисов</h2>{tab===0&&<button className="link" onClick={()=>go(3)}>Подробнее <ArrowUpRight size={16}/></button>}</div>
         {system.map(([k,v])=><div className="row" key={k}>{k}<Status state={v}/></div>)}</article>
     const daily=<Table title="Статистика по дням" cols={['Дата','Отправлено','Сигналы','Топ-5','Ошибки','Новые']} rows={latest.map(r=>[date(r.date),fmt(r.sent),fmt(r.alert),fmt(r.top),fmt(r.errors),fmt(r.users)])}/>

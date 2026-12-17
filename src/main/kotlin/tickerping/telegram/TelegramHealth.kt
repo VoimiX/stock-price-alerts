@@ -15,7 +15,7 @@ private val storageTime = DateTimeFormatter.ofPattern("dd.MM HH:mm").withZone(Zo
 private fun Long.megabytes() = "%.2f МБ".format(Locale.ROOT, this / 1_000_000.0).replace('.', ',')
 
 private fun Any?.percent(): String =
-    if (this is Number) toString().replace('.', ',') + "%" else "нет данных"
+    if (this is Number) "%.1f%%".format(Locale.ROOT, toDouble()).replace('.', ',') else "нет данных"
 
 private fun Any?.memory(): String =
     if (this is Number) "${toLong() / 1_000_000} МБ" else "нет данных"
@@ -23,7 +23,7 @@ private fun Any?.memory(): String =
 private fun memoryShare(part: Any?, total: Any?): String {
     val amounts = "${part.memory()} из ${total.memory()}"
     if (part !is Number || total !is Number || total.toLong() <= 0) return amounts
-    val percentage = kotlin.math.round(part.toDouble() * 1000 / total.toDouble()) / 10
+    val percentage = 100.0 * part.toDouble() / total.toDouble()
     return "$amounts (${percentage.percent()})"
 }
 

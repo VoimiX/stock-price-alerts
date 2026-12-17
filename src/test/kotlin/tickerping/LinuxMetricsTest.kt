@@ -2,6 +2,8 @@ package tickerping
 
 import kotlin.test.*
 import tickerping.health.LinuxSample
+import tickerping.health.ResourceAverage
+import tickerping.health.ResourceAverages
 import tickerping.telegram.formatLinuxMetrics
 
 class LinuxMetricsTest {
@@ -25,6 +27,14 @@ class LinuxMetricsTest {
         assertContains(report, "Swap In · 4,1 КБ/с")
         assertContains(report, "Swap Out · 8,2 КБ/с")
         assertContains(report, "I/O Wait · 50,0%")
+    }
+
+    @Test
+    fun roundsTwoHourAveragesToOneDecimal() {
+        val averages = ResourceAverages(0L, ResourceAverage(1.158, 120),
+            ResourceAverage(4.274583359062672, 120), ResourceAverage(323133508.26666665, 120))
+        val report = formatLinuxMetrics(mapOf("ramTotalBytes" to 568819712L), averages)
+        assertContains(report, "CPU · приложение 1,2%, окружение 4,3%\nRAM · 323 МБ (56,8%)")
     }
 
     @Test
