@@ -14,21 +14,70 @@ private val ipPattern = Regex("[0-9a-fA-F:.]{2,45}")
 
 private const val PAGE_SIZE = 7
 
-internal fun httpsActivity(page: Int): Map<String, Any> {
+internal fun httpsActivity(page: Int, serverErrors: Boolean): Map<String, Any> {
     val directory = Path.of("/var/log/tickerping-https")
     val summary = cache.get(directory) { readActivity(it, Instant.now().epochSecond) }
-    if (page == 1 || summary["available"] != true) return summary
-    val last = summary["pages"] as Int
-    if (last == 1) return summary
-    val selected = minOf(page, last)
-    val end = (summary["flagged"] as Int) - (selected - 1) * PAGE_SIZE
-    val details = readActivity(directory, summary["asOf"] as Long, end)
-    if (details["flagged"] != summary["flagged"]) {
-        // Rotation removed part of the window. Restart on a consistent first page.
-        cache.invalidate(directory)
-        return httpsActivity(1)
+    if (summary["available"] != true) return summary
+    val countKey = if (serverErrors) "errors" else "flagged"
+    val rowsKey = if (serverErrors) "serverRecent" else "recent"
+    val count = summary[countKey] as Int
+    val pages = maxOf(1, (count + PAGE_SIZE - 1) / PAGE_SIZE)
+    val selected = minOf(page, pages)
+    val details = if (selected == 1) summary else {
+        val end = count - (selected - 1) * PAGE_SIZE
+        readActivity(directory, summary["asOf"] as Long, end)
     }
-    return summary + mapOf("page" to selected, "recent" to details.getValue("recent"))
+    if (details[countKey] != count) {
+        cache.invalidate(directory)
+        return httpsActivity(1, serverErrors)
+    }
+    return (summary - "serverRecent") + mapOf("page" to selected, "pages" to pages,
+        "recent" to details.getValue(rowsKey))
+}
+
+private val safeBody = Regex("page=[0-9]{1,6}|history=(1h|6h|24h|7d|30d)")
+
+private fun requestDetails(fields: List<String>, ts: Long, country: String, status: Int): Map<String, Any> {
+    val extended = fields.getOrNull(5) == "v2"
+    val base = if (extended) 10 else 5
+    fun field(index: Int) = fields.getOrNull(index)?.takeUnless { it == "-" }.orEmpty()
+    val method = field(base)
+    val path = field(base + 1).takeIf { it.startsWith('/') }?.substringBefore('?').orEmpty()
+    val keys = fields.getOrNull(base + 2)
+    val category = when {
+        status >= 500 -> "server"
+        status == 400 -> "badRequest"
+        status == 401 -> "auth"
+        status == 403 -> "forbidden"
+        fields[4] in probes -> fields[4]
+        else -> "rate"
+    }
+    val result = mutableMapOf<String, Any>(
+        "ts" to ts, "ip" to fields[1], "country" to country, "status" to status, "kind" to category,
+        "method" to method, "path" to path, "request" to listOf(method, path).filter { it.isNotBlank() }.joinToString(" "),
+        "parameters" to when (keys) {
+            null, "!", "-" -> emptyList<String>()
+            else -> keys.split(',').filter { it.isNotBlank() && '=' !in it }.take(8)
+        },
+        "parametersKnown" to (keys != null && keys != "!"),
+        "userAgent" to field(base + 3)
+    )
+    if (extended) {
+        field(6).toBigDecimalOrNull()?.let { result["durationMs"] = it.movePointRight(3).toLong() }
+        field(7).toLongOrNull()?.let { result["bodyBytes"] = it }
+        val body = field(8)
+        result["body"] = when {
+            body.isEmpty() || body == "binary" || safeBody.matches(body) -> body
+            body.startsWith("b:") && body.length <= 2734 -> runCatching {
+                val bytes = java.util.Base64.getDecoder().decode(body.drop(2))
+                require(bytes.size <= 2048)
+                bytes.decodeToString(throwOnInvalidSequence = true)
+            }.getOrDefault("hidden")
+            else -> "hidden"
+        }
+        result["reason"] = field(9)
+    }
+    return result
 }
 
 private class Source(val country: String) {
@@ -47,6 +96,7 @@ internal fun readActivity(directory: Path, now: Long, end: Int = Int.MAX_VALUE):
     val sources = mutableMapOf<String, Source>()
     val countries = mutableMapOf<String, Int>()
     val recent = ArrayDeque<Map<String, Any>>()
+    val serverRecent = ArrayDeque<Map<String, Any>>()
     var bytes = 0L
     var first = now
     var errors = 0
@@ -60,7 +110,8 @@ internal fun readActivity(directory: Path, now: Long, end: Int = Int.MAX_VALUE):
             readers.add(Files.newBufferedReader(file))
         }
         for (reader in readers) reader.forEachLine { line ->
-            val fields = line.split(' ', limit = 9)
+            val basic = line.split(' ', limit = 9)
+            val fields = if (basic.getOrNull(5) == "v2") line.split(' ', limit = 14) else basic
             if (fields.size < 5) return@forEachLine
             val ts = fields[0].substringBefore('.').toLongOrNull() ?: return@forEachLine
             if (ts > now) return@forEachLine
@@ -77,30 +128,17 @@ internal fun readActivity(directory: Path, now: Long, end: Int = Int.MAX_VALUE):
             // Bound heap usage during bursts of requests from distinct addresses.
             if (sources.size < 50000 || ip in sources) sources.getOrPut(ip) { Source(country) }.count++
             else limited = true
-            if (status >= 500) errors++
-            if (kind in probes || status == 400 || status == 429) {
-                flagged[bucket]++
-                val index = flagged.sum()
-                if (index > end || (end != Int.MAX_VALUE && index <= end - PAGE_SIZE)) return@forEachLine
-                if (recent.size == PAGE_SIZE) recent.removeFirst()
-                val method = fields.getOrNull(5).orEmpty().takeIf { it != "-" }.orEmpty()
-                val path = fields.getOrNull(6)?.takeIf { it.startsWith('/') }?.substringBefore('?').orEmpty()
-                val keys = fields.getOrNull(7)
-                val category = when {
-                    status == 400 -> "badRequest"
-                    kind in probes -> kind
-                    else -> "rate"
+            val serverError = status in 500..599
+            val failedLogin = status == 401 && fields.getOrNull(5) == "v2"
+            if (serverError || failedLogin || status == 400 || status == 403 || status == 429 || kind in probes) {
+                val index = if (serverError) ++errors else {
+                    flagged[bucket]++
+                    flagged.sum()
                 }
-                recent.addLast(mapOf("ts" to ts, "ip" to ip, "country" to country, "status" to status,
-                    "method" to method, "path" to path, "request" to listOf(method, path).filter { it.isNotBlank() }.joinToString(" "),
-                    "parameters" to when (keys) {
-                        null, "!" -> null
-                        "-" -> emptyList<String>()
-                        else -> keys.split(',').filter { it.isNotBlank() && '=' !in it }.take(8)
-                    }.orEmpty(),
-                    "parametersKnown" to (keys != null && keys != "!"),
-                    "userAgent" to fields.getOrNull(8)?.takeUnless { it == "-" }.orEmpty(),
-                    "kind" to category))
+                if (index > end || (end != Int.MAX_VALUE && index <= end - PAGE_SIZE)) return@forEachLine
+                val rows = if (serverError) serverRecent else recent
+                if (rows.size == PAGE_SIZE) rows.removeFirst()
+                rows.addLast(requestDetails(fields, ts, country, status))
             }
         }
     } finally {
@@ -111,6 +149,7 @@ internal fun readActivity(directory: Path, now: Long, end: Int = Int.MAX_VALUE):
     return mapOf("available" to true, "asOf" to now, "since" to since, "rotated" to rotated,
         "page" to 1, "pages" to maxOf(1, (flagged.sum() + PAGE_SIZE - 1) / PAGE_SIZE),
         "bytes" to bytes, "files" to files.size, "total" to hourly.sum(), "flagged" to flagged.sum(),
+        "serverRecent" to serverRecent.reversed(),
         "unique" to sources.size, "limited" to limited, "errors" to errors, "recent" to recent.reversed(),
         "hours" to hourly.indices.map { mapOf("ts" to start + it * 3600, "total" to hourly[it], "flagged" to flagged[it]) },
         "ips" to sources.entries.sortedByDescending { it.value.count }.take(10).map {

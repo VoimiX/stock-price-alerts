@@ -8,6 +8,7 @@ create table if not exists admin_login_failures (
     ip inet not null,
     country varchar(2)
 );
+alter table admin_login_failures add column if not exists password_length integer;
 create index if not exists admin_login_failures_time on admin_login_failures(attempted_at);
 
 create table if not exists stocks (

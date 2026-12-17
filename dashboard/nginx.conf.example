@@ -28,10 +28,36 @@ map $args $tp_keys {
     default !;
     "~^([A-Za-z0-9_.%+~-]{1,64})(?:=[^&]*)?(?:&([A-Za-z0-9_.%+~-]{1,64})(?:=[^&]*)?)?(?:&([A-Za-z0-9_.%+~-]{1,64})(?:=[^&]*)?)?(?:&([A-Za-z0-9_.%+~-]{1,64})(?:=[^&]*)?)?(?:&([A-Za-z0-9_.%+~-]{1,64})(?:=[^&]*)?)?(?:&([A-Za-z0-9_.%+~-]{1,64})(?:=[^&]*)?)?(?:&([A-Za-z0-9_.%+~-]{1,64})(?:=[^&]*)?)?(?:&([A-Za-z0-9_.%+~-]{1,64})(?:=[^&]*)?)?(?:&.*)?$" "$1,$2,$3,$4,$5,$6,$7,$8";
 }
-map "$tp_route:$status" $tp_detail {
+# Only presence matters. Never record the Authorization header.
+map $http_authorization $tp_auth {
+    "" 0;
+    default 1;
+}
+map $http_content_length $tp_length {
+    default -;
+    "~^[0-9]{1,18}$" $http_content_length;
+}
+js_import audit from /etc/nginx/tickerping-audit.js;
+js_set $tp_body audit.preview;
+map $http_user_agent $tp_agent {
+    "" -;
+    "~^(?<tp_agent_prefix>.{1,256})" $tp_agent_prefix;
+    default -;
+}
+map $upstream_http_x_tp_reason $tp_reason {
+    default -;
+    invalid_query invalid_query;
+    dashboard_failed dashboard_failed;
+}
+map "$tp_route:$status:$tp_auth" $tp_record {
+    default 0;
+    ~:401:0$ 0;
+    ~:(400|401|403|429|5[0-9][0-9]): 1;
+    ~^(env|vcs|wordpress|tools|system): 1;
+}
+map $tp_record $tp_detail {
     default "";
-    ~^(env|vcs|wordpress|tools|system): " $request_method $tp_path $tp_keys $http_user_agent";
-    ~:(400|429)$ " $request_method $tp_path $tp_keys $http_user_agent";
+    1 " v2 $request_time $tp_length $tp_body $tp_reason $request_method $tp_path $tp_keys $tp_agent";
 }
 log_format tp_security '$msec $remote_addr $tp_country $status $tp_route$tp_detail';
 limit_req_zone $binary_remote_addr zone=tp_admin:1m rate=5r/s;
@@ -43,16 +69,22 @@ server {
     ssl_protocols TLSv1.2 TLSv1.3;
     server_tokens off;
     access_log /var/log/tickerping-https/access.log tp_security;
+    client_max_body_size 8k;
+    client_body_buffer_size 16k;
+    client_body_timeout 5s;
+    location @denied { js_content audit.denied; }
     location ~ ^/admin(/(app\.css|app\.js|flags/[a-z][a-z]\.svg|api/stats|api/login-failures|api/security)?)?$ {
         limit_req zone=tp_admin burst=20 nodelay;
         limit_req_status 429;
+        error_page 403 = @denied;
         limit_except GET { deny all; }
         proxy_set_header Host 127.0.0.1;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Geo-Country $tp_country;
+        proxy_hide_header X-TP-Reason;
         proxy_pass_request_body off;
         proxy_set_header Content-Length "";
         proxy_pass http://127.0.0.1:8080;
     }
-    location / { return 404; }
+    location / { js_content audit.missing; }
 }

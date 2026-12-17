@@ -86,7 +86,11 @@ internal fun registerDashboard(server: HttpServer, admin: AdminConfig) {
     val files = mapOf("index.html" to "text/html", "app.js" to "text/javascript", "app.css" to "text/css")
     server.createContext("/admin") { exchange ->
         exchange.use { ex ->
-            fun status(code: Int) = ex.sendResponseHeaders(code, -1)
+            fun status(code: Int) {
+                if (code == 400) ex.responseHeaders.set("X-TP-Reason", "invalid_query")
+                if (code == 503) ex.responseHeaders.set("X-TP-Reason", "dashboard_failed")
+                ex.sendResponseHeaders(code, -1)
+            }
             ex.responseHeaders.apply {
                 set("Cache-Control", "no-store")
                 set("X-Content-Type-Options", "nosniff")
@@ -106,9 +110,10 @@ internal fun registerDashboard(server: HttpServer, admin: AdminConfig) {
                 try {
                     val query = ex.requestURI.rawQuery
                     val data = if (path == "/admin/api/security") {
-                        val page = if (query == null) 1 else query.takeIf { it.startsWith("page=") }
+                        val errors = query?.startsWith("errorsPage=") == true
+                        val page = if (query == null) 1 else query.takeIf { errors || it.startsWith("page=") }
                             ?.substringAfter('=')?.toIntOrNull()?.takeIf { it > 0 } ?: return@use status(400)
-                        httpsActivity(page)
+                        httpsActivity(page, errors)
                     } else if (path == "/admin/api/login-failures") {
                         val before = if (query == null) Long.MAX_VALUE else
                             query.takeIf { it.startsWith("before=") }?.substringAfter('=')?.toLongOrNull()

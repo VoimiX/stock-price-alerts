@@ -28,6 +28,28 @@ class HttpsActivityTest {
         }
     }
 
+    @Test fun detailsSeparateServerErrorsAndSkipInitialChallenge() {
+        val dir = Files.createTempDirectory("tp-details")
+        try {
+            val prefix = "99999.100 ::1 FI "
+            val line = "admin v2 0.023 6 page=2 invalid_query GET /admin - Demo Browser"
+            Files.writeString(dir.resolve("access.log"), listOf("401 admin", "401 $line", "403 $line",
+                "400 $line", "500 admin", "503 " + line.replace("page=2", "password=secret"))
+                .joinToString("\n") { prefix + it })
+            val data = readActivity(dir, 100000)
+            val rows = (data["recent"] as List<*>).map { it as Map<*, *> }
+            assertEquals(listOf("badRequest", "forbidden", "auth"), rows.map { it["kind"] })
+            assertEquals(23L, rows.first()["durationMs"])
+            assertEquals(6L, rows.first()["bodyBytes"])
+            assertEquals("page=2", rows.first()["body"])
+            assertEquals("Demo Browser", rows.first()["userAgent"])
+            assertEquals(2, (data["serverRecent"] as List<*>).size)
+            assertFalse(data.toString().contains("secret"))
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
     @Test fun sevenPerPageAcrossArchives() {
         val dir = Files.createTempDirectory("tp-pages")
         try {

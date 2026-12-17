@@ -13,7 +13,7 @@ main,.nav{width:min(1190px,93%);margin:auto}
 .logins td{font-variant-numeric:tabular-nums}
 .logins button:disabled{opacity:.42;cursor:default}
 .logins .split{flex-wrap:wrap}
-@media(min-width:741px){.logins td,.logins th{text-align:left;width:25%}}
+@media(min-width:741px){.logins td,.logins th{text-align:left;width:auto}}
 @media(max-width:740px){.logins td:before{flex:none}.logins td{text-align:right}.logins bdi{min-width:0}}
 .brand{font-size:21px;font-weight:750;letter-spacing:-.7px;gap:10px}
 .brand span,.admin span,.label span,.refresh,.ring,.ring div{display:grid;place-items:center}
@@ -147,6 +147,8 @@ footer{padding:22px 0 34px;font-size:12px}
 .country-share i{display:block;height:7px;min-width:2px;background:#286bf0;border-radius:inherit}
 .security .logins td,.security .logins th{width:auto}
 .request-path{display:block;width:clamp(150px,24vw,380px);max-width:100%;padding:0;text-align:left;color:var(--blue);font:13px/1.5 monospace;overflow-wrap:anywhere}
+.request-tabs{justify-self:start;max-width:100%;flex-wrap:wrap}
+.request-tabs button{font-size:13px;padding:8px}
 .request-row{cursor:pointer}
 .request-row:hover,.request-row:focus-within,.request-info{background:#f4f7ff}
 .request-path:before{content:"▸ ";font-family:system-ui}
@@ -156,7 +158,7 @@ footer{padding:22px 0 34px;font-size:12px}
 .request-info dl{margin:0}
 .request-info dl>div{display:grid;grid-template-columns:100px minmax(0,1fr);gap:8px;padding:4px 0}
 .request-info dt{color:var(--gray)}
-.request-info dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.request-info dd{max-height:14rem;overflow:auto;margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
 .request-path[aria-expanded]{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 @media(max-width:740px){
     .security .request-info td{display:block}
