@@ -75,9 +75,35 @@ private fun requestDetails(fields: List<String>, ts: Long, country: String, stat
             }.getOrDefault("hidden")
             else -> "hidden"
         }
-        result["reason"] = field(9)
+        result["reason"] = field(9).substringBefore(':').takeUnless { it == "-" }.orEmpty()
+        result["requestId"] = field(9).substringAfter(':', "")
     }
     return result
+}
+
+// Match only the request IDs on the two visible pages, including after rotation.
+internal fun withReasons(directory: Path, rows: List<Map<String, Any>>): List<Map<String, Any>> {
+    val ids = rows.mapNotNull { it["requestId"] as? String }.filter { it.length == 32 }.toSet()
+    if (ids.isEmpty()) return rows
+    val reasons = mutableMapOf<String, String>()
+    for (number in 0..4) {
+        val path = directory.resolve(if (number == 0) "info.log" else "info.log.$number")
+        try {
+            if (Files.isReadable(path)) Files.newBufferedReader(path).useLines { lines ->
+                for (line in lines) {
+                    val fields = line.split(' ', limit = 3)
+                    if (fields.size == 3 && fields[1] in ids) reasons[fields[1]] = fields[2]
+                }
+            }
+        } catch (_: java.io.IOException) {
+            // Diagnostics may rotate or be offline; keep the access report available.
+        }
+        if (reasons.size == ids.size) break
+    }
+    return rows.map { row ->
+        val reason = reasons[row["requestId"]]
+        if (reason != null && row["reason"] == "") row + ("reason" to reason) else row
+    }
 }
 
 private class Source(val country: String) {
@@ -144,13 +170,14 @@ internal fun readActivity(directory: Path, now: Long, end: Int = Int.MAX_VALUE):
     } finally {
         readers.forEach { it.close() }
     }
+    val reasons = directory.resolveSibling("tickerping-reasons")
     val rotated = files.size == 5 && first > start
     val since = maxOf(start, if (rotated) first else started ?: first)
     return mapOf("available" to true, "asOf" to now, "since" to since, "rotated" to rotated,
         "page" to 1, "pages" to maxOf(1, (flagged.sum() + PAGE_SIZE - 1) / PAGE_SIZE),
         "bytes" to bytes, "files" to files.size, "total" to hourly.sum(), "flagged" to flagged.sum(),
-        "serverRecent" to serverRecent.reversed(),
-        "unique" to sources.size, "limited" to limited, "errors" to errors, "recent" to recent.reversed(),
+        "serverRecent" to withReasons(reasons, serverRecent.reversed()),
+        "unique" to sources.size, "limited" to limited, "errors" to errors, "recent" to withReasons(reasons, recent.reversed()),
         "hours" to hourly.indices.map { mapOf("ts" to start + it * 3600, "total" to hourly[it], "flagged" to flagged[it]) },
         "ips" to sources.entries.sortedByDescending { it.value.count }.take(10).map {
             mapOf("ip" to it.key, "country" to it.value.country, "count" to it.value.count)

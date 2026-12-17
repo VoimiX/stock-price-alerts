@@ -57,8 +57,9 @@ map "$tp_route:$status:$tp_auth" $tp_record {
 }
 map $tp_record $tp_detail {
     default "";
-    1 " v2 $request_time $tp_length $tp_body $tp_reason $request_method $tp_path $tp_keys $tp_agent";
+    1 " v2 $request_time $tp_length $tp_body $tp_reason:$request_id $request_method $tp_path $tp_keys $tp_agent";
 }
+log_format tp_end '$pid $connection $request_id $status';
 log_format tp_security '$msec $remote_addr $tp_country $status $tp_route$tp_detail';
 limit_req_zone $binary_remote_addr zone=tp_admin:1m rate=5r/s;
 server {
@@ -68,6 +69,8 @@ server {
     ssl_certificate_key /etc/letsencrypt/live/tickerping-ip/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
     server_tokens off;
+    error_log syslog:server=unix:/run/tickerping-reasons.sock,tag=tp_err,nohostname info;
+    access_log syslog:server=unix:/run/tickerping-reasons.sock,tag=tp_end,nohostname tp_end;
     access_log /var/log/tickerping-https/access.log tp_security;
     client_max_body_size 8k;
     client_body_buffer_size 16k;

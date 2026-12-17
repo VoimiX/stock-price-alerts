@@ -238,7 +238,25 @@ function Traffic({data}){
 }
 
 function RequestLog({rows,server}){
-    const causes={invalid_query:'Недопустимые параметры запроса',dashboard_failed:'Не удалось загрузить данные админки'}
+    const causes={
+        plain_http:'На HTTPS-порт пришёл обычный HTTP-запрос',
+        missing_host:'Отсутствует заголовок Host',
+        invalid_host:'Недопустимый заголовок Host',
+        duplicate_host:'Дублируется заголовок Host',
+        invalid_header:'Некорректный заголовок запроса',
+        long_header:'Слишком большой заголовок запроса',
+        invalid_method:'Некорректный HTTP-метод',
+        invalid_request:'Некорректная строка запроса',
+        invalid_version:'Некорректная версия протокола',
+        invalid_length:'Некорректный размер тела',
+        invalid_chunks:'Повреждён фрагмент тела запроса',
+        access_denied:'Запрос запрещён правилом Nginx',
+        rate_limit:'Сработало ограничение частоты запросов',
+        connect_failed:'Nginx не смог подключиться к сервису',
+        upstream_timeout:'Истекло время ожидания ответа сервиса',
+        upstream_closed:'Сервис закрыл соединение до завершения ответа',
+        upstream_header:'Сервис вернул некорректный заголовок',
+        invalid_query:'Недопустимые параметры запроса',dashboard_failed:'Не удалось загрузить данные админки'}
     const statuses={401:'Учётные данные отклонены',403:'Доступ запрещён',429:'Превышен лимит запросов',
         502:'Некорректный ответ от сервиса',504:'Сервис не ответил вовремя'}
     const [opened,open]=useState(null)
@@ -256,7 +274,8 @@ function RequestLog({rows,server}){
                 const details=[['Метод',r.method],['Путь',r.path],['Параметры',params],['User-Agent',r.userAgent],
                     ['Обработка',r.durationMs==null?null:fmt(r.durationMs)+' мс'],
                     ['Размер по заголовку',r.bodyBytes==null?null:fmt(r.bodyBytes)+' Б'],
-                    ['Тело запроса',body],['Причина',causes[r.reason]||statuses[r.status]]]
+                    ['Тело запроса',body],['Причина',causes[r.reason]||statuses[r.status]||
+                        (r.kind==='env' && r.status===404 ? 'Попытка получить конфиг окружения. Доступ не предоставлен.' : 'Причина не зафиксирована')]]
                 return <tbody key={key} onKeyDown={e=>{if(e.key==='Escape')open(null)}}>
                     <tr className="request-row" onClick={()=>open(expanded?null:key)}>
                         {[incidentTime(r.ts),r.ip,<Country code={r.country}/>,reasons[r.kind],

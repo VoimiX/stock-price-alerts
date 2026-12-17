@@ -1,0 +1,11 @@
+[Unit]
+Description=Local nginx request diagnostics
+
+[Socket]
+ListenDatagram=/run/tickerping-reasons.sock
+SocketUser=www-data
+SocketMode=0600
+ReceiveBuffer=1M
+
+[Install]
+WantedBy=sockets.target

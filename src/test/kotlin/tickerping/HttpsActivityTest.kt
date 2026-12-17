@@ -50,6 +50,24 @@ class HttpsActivityTest {
         }
     }
 
+    @Test fun matchOnlyExactRequestIdsAcrossRotation() {
+        val dir = Files.createTempDirectory("tp-logs")
+        try {
+            val logs = Files.createDirectory(dir.resolve("access"))
+            val reasons = Files.createDirectory(dir.resolve("tickerping-reasons"))
+            val id = "a".repeat(32)
+            val other = "b".repeat(32)
+            Files.writeString(reasons.resolve("info.log.1"), "100000 $id plain_http\n100000 $other invalid_host\n")
+            Files.writeString(logs.resolve("access.log"), listOf("-:$id", "invalid_query:$other", "-").joinToString("\n") {
+                "99999.100 ::1 FI 400 root v2 0.000 - - $it GET / - Test"
+            })
+            assertEquals(listOf("", "invalid_query", "plain_http"),
+                (readActivity(logs, 100000)["recent"] as List<*>).map { (it as Map<*, *>)["reason"] })
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
     @Test fun sevenPerPageAcrossArchives() {
         val dir = Files.createTempDirectory("tp-pages")
         try {
