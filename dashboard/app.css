@@ -138,4 +138,39 @@ footer{padding:22px 0 34px;font-size:12px}
 @media(max-width:460px){nav button{font-size:10px;padding-inline:0}.history .range button{padding:7px}.gateway .label{font-size:12px}}
 
 .history .trend:last-child{grid-column:1/-1}
+.security-menu{justify-self:start}
+.security .pair{margin:0;align-items:start}
+.country-share{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:7px 10px;margin-top:18px;font-size:14px;overflow-wrap:anywhere}
+.country-share .country{display:flex}
+.country-share b{font-variant-numeric:tabular-nums;font-weight:600}
+.country-share>div{grid-column:1/-1;background:#edf1f7;border-radius:4px}
+.country-share i{display:block;height:7px;min-width:2px;background:#286bf0;border-radius:inherit}
+.security .logins td,.security .logins th{width:auto}
+.request-path{display:block;width:clamp(150px,24vw,380px);max-width:100%;padding:0;text-align:left;color:var(--blue);font:13px/1.5 monospace;overflow-wrap:anywhere}
+.request-path[aria-expanded=false]{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+@media(max-width:740px){
+    .request-path{width:auto;min-width:0;text-align:right}
+}
+.security strong{font-size:clamp(23px,2.4vw,32px)}
+.security .label{flex-wrap:wrap}
+.traffic-key,.traffic-axis{display:flex;gap:12px;flex-wrap:wrap;align-items:center;font-size:13px}
+.traffic-key{margin:14px 0}
+.traffic-key span:before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:#286bf0;margin-right:6px}
+.traffic-key span:last-child:before{background:#de7519}
+.traffic{display:grid;grid-template-columns:repeat(24,1fr);height:150px;gap:2px;border-bottom:1px solid var(--line);background:repeating-linear-gradient(#edf1f7 0 1px,transparent 1px 25%)}
+.traffic button{position:relative;display:block;padding:0;min-width:0}
+.traffic button:disabled{background:#f4f6fb;cursor:default}
+.traffic button[aria-pressed=true]{background:#e8efff}
+.traffic i{position:absolute;bottom:0;left:10%;width:80%;background:#286bf0;border-radius:3px 3px 0 0}
+.traffic i:last-child{background:#de7519}
+.traffic-axis{justify-content:space-between;margin-top:8px}
+@media(max-width:500px){
+    nav{display:grid;grid-template-columns:repeat(3,1fr);height:auto;padding:6px 0}
+    nav button{font-size:12px;flex-direction:row;padding:7px 0}
+    .security-menu button{font-size:12px;padding:7px}
+    .traffic-key{gap:7px;font-size:12px}
+    .traffic-key b{width:100%}
+    .security .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .security .label{font-size:12px;overflow-wrap:anywhere}
+}
 .db-change{display:block;margin-top:6px}

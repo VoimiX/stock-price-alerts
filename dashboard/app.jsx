@@ -4,7 +4,7 @@ import {ShieldAlert,Activity,LayoutGrid,Send,Users,Server,RefreshCw,CalendarDays
 import History from './History'
 import './app.css'
 
-const tabs = [['Обзор',LayoutGrid],['Сообщения',Send],['Аудитория',Users],['Система',Server],['Gateway',Activity],['Входы',ShieldAlert]]
+const tabs = [['Обзор',LayoutGrid],['Сообщения',Send],['Аудитория',Users],['Система',Server],['Gateway',Activity],['Безопасность',ShieldAlert]]
 const metrics = {sent:'Отправлено', users:'Новые пользователи', errors:'Ошибки отправки'}
 const fmt = n => n == null ? '—' : n.toLocaleString('ru-RU')
 const date = d => d.slice(5).split('-').reverse().join('.')
@@ -209,11 +209,104 @@ function LoginFailures({updated}){
     </section>
 }
 
+const sections=['','messages','users','system','gateway','security']
+const currentTab=()=>location.hash==='#logins'?5:Math.max(0,sections.indexOf(location.hash.slice(1)))
+const reasons={env:'Файлы .env',vcs:'Файлы репозитория',wordpress:'WordPress',tools:'Служебные панели',system:'Системные файлы',rate:'Превышение лимита'}
+const hourLabel=t=>time(t*1000).slice(0,5)
+
+function Traffic({data}){
+    const [selected,focus]=useState(23)
+    const active=data.hours[selected].ts+3600<=data.since?23:selected
+    const peak=Math.max(1,...data.hours.map(h=>h.total))
+    const row=data.hours[active]
+    return <article>
+        <div className="split"><h2>Запросы по часам</h2><small>МСК</small></div>
+        <div className="traffic-key">
+            <b>{hourLabel(Math.max(row.ts,data.since))}–{hourLabel(row.ts+3600)}</b>
+            <span>Всего {fmt(row.total)}</span><span>Подозрительные {fmt(row.flagged)}</span>
+        </div>
+        <div className="traffic">{data.hours.map((h,i)=>{
+            const missing=h.ts+3600<=data.since
+            return <button key={i} disabled={missing} aria-pressed={i===active}
+                aria-label={hourLabel(h.ts)+' · '+h.total+' запросов, подозрительных '+h.flagged}
+                onFocus={()=>focus(i)} onClick={()=>focus(i)} onPointerEnter={()=>{if(!missing)focus(i)}}>
+                <i style={{height:100*h.total/peak+'%'}}/><i style={{height:100*h.flagged/peak+'%'}}/>
+            </button>
+        })}</div>
+        <div className="traffic-axis">{[0,6,12,18,24].map(i=><small key={i}>{hourLabel(data.asOf-(24-i)*3600)}</small>)}</div>
+    </article>
+}
+
+function RequestPath({value}){
+    const [expanded,toggle]=useState(false)
+    if(!value)return '—'
+    return <button className="request-path" title={value} aria-expanded={expanded}
+        onClick={()=>toggle(!expanded)} onKeyDown={e=>{if(e.key==='Escape')toggle(false)}}>
+        <bdi>{value}</bdi>
+    </button>
+}
+
+function CountryShares({countries,total}){
+    return <article>
+        <h2>Топ-10 стран · доля запросов</h2>
+        {!total ? <p>За этот период запросов нет</p> : countries.map(({country,count})=>{
+            const percent=100*count/total
+            const label=percent>0 && percent<0.01?'<0,01':fmt(+percent.toFixed(2))
+            return <div className="country-share" key={country}>
+                <span><Country code={country}/></span>
+                <b>{fmt(count)} ({label}%)</b>
+                <div aria-hidden="true"><i style={{width:percent+'%'}}/></div>
+            </div>
+        })}
+    </article>
+}
+
+function Security({updated}){
+    const [data,set]=useState(null),[error,fail]=useState(false)
+    useEffect(()=>{
+        const controller=new AbortController()
+        fetch('/admin/api/security',{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)])})
+            .then(r=>{if(!r.ok)throw Error();return r.json()})
+            .then(d=>{if(!controller.signal.aborted){set(d);fail(false)}})
+            .catch(()=>{if(!controller.signal.aborted)fail(true)})
+        return ()=>controller.abort()
+    },[updated])
+    if(error)return <div role="alert">Не удалось загрузить статистику HTTPS. Нажмите «Обновить».</div>
+    if(!data)return <p>Загрузка журнала HTTPS…</p>
+    if(!data.available)return <article>Журнал HTTPS недоступен.</article>
+    const full=data.asOf-data.since>=86400
+    const coverage=full?'Полные 24 часа':data.rotated?'Часть суток доступна в журнале':'Идёт накопление данных'
+    return <section className="security">
+        <small>{coverage} · {incidentTime(data.since)} — {incidentTime(data.asOf)} МСК</small>
+        <div className="cards">
+            <Card icon={Activity} label="HTTPS-запросы" value={data.total} note="Включая загрузки админки"/>
+            <Card icon={Users} color="violet" label="Уникальные IP" value={fmt(data.unique)+(data.limited?'+':'')} note="За доступный период"/>
+            <Card icon={ShieldAlert} color="amber" label="Подозрительные" value={data.flagged} note={'Ответов 5xx · '+fmt(data.errors)}/>
+            <Card icon={Database} color="green" label="Журнал на диске" value={data.bytes<1024?data.bytes+' Б':data.bytes<1048576?Math.ceil(data.bytes/1024)+' КБ':fmt(+(data.bytes/1048576).toFixed(2))+' МБ'} note={data.files+' из 5 файлов · по 5 МБ'}/>
+        </div>
+        <Traffic data={data}/>
+        <div className="logins">
+            <Table title="Последние подозрительные запросы" cols={['Время, МСК','IP-адрес','Страна','Категория','Запрос','HTTP']}
+                rows={data.recent.map(r=>[incidentTime(r.ts),r.ip,<Country code={r.country}/>,reasons[r.kind],<RequestPath key={r.ts+":"+r.request} value={r.request}/>,r.status])}
+                empty="Подозрительных запросов за период нет"/>
+            <small>Здесь показаны обращения к типовым путям сканирования и ответы 429. Это признаки для проверки. Обычный запрос пароля не учитывается как подозрительный.</small>
+            {data.limited&&<small>Рейтинг IP ограничен первыми 50 000 адресами.</small>}
+            <div className="pair">
+                <Table title="Топ-10 IP" cols={['IP-адрес','Страна','Запросы']}
+                    rows={data.ips.map(r=>[r.ip,<Country code={r.country}/>,fmt(r.count)])}/>
+                <CountryShares countries={data.countries} total={data.total}/>
+            </div>
+            <small>Страна по IP · <a href="https://db-ip.com/" target="_blank" rel="noreferrer">IP Geolocation by DB-IP</a></small>
+        </div>
+    </section>
+}
+
 function App(){
-    const [tab,setTab]=useState(Math.max(0,['','messages','users','system','gateway','logins'].indexOf(location.hash.slice(1))))
+    const [tab,setTab]=useState(currentTab)
+    const [logins,showLogins]=useState(location.hash==='#logins')
     const [days,period]=useState(7),[data,set]=useState(null),[error,fail]=useState(''),[busy,wait]=useState(false)
     const loading=useRef(false)
-    function go(n){setTab(n);location.hash=['','messages','users','system','gateway','logins'][n];window.scrollTo(0,0)}
+    function go(n){setTab(n);location.hash=sections[n];window.scrollTo(0,0)}
     async function refresh(){
         if(loading.current)return
         loading.current=true;wait(true)
@@ -225,7 +318,7 @@ function App(){
         finally{loading.current=false;wait(false)}
     }
     useEffect(()=>{refresh();const id=setInterval(refresh,60000)
-        window.onhashchange=()=>setTab(Math.max(0,['','messages','users','system','gateway','logins'].indexOf(location.hash.slice(1))))
+        window.onhashchange=()=>{setTab(currentTab());showLogins(location.hash==='#logins')}
         return ()=>clearInterval(id)},[])
     return <><header><div className="nav"><div className="brand"><span><Activity size={23} strokeWidth={2.6}/></span>TickerPing</div>
         <nav>{tabs.map(([text,Icon],i)=><button key={i} onClick={()=>go(i)} aria-current={tab===i?'page':undefined}><Icon size={17}/>{text}</button>)}</nav>
@@ -235,7 +328,13 @@ function App(){
             <div className="tools">{tab<3&&<div className="range"><CalendarDays size={16}/>{[7,14,30].map(n=><button key={n} aria-pressed={days===n} onClick={()=>period(n)}>{n} дн.</button>)}</div>}
             <button aria-label="Обновить" title="Обновить" className="refresh" disabled={busy} onClick={refresh}><RefreshCw size={17}/></button></div>
         </div>{error&&<div role="alert">{error} <button onClick={refresh}>Повторить</button></div>}
-        {tab===5?<LoginFailures updated={data?.health.time}/>:data&&<Page key={tab} data={data} tab={tab} days={days} go={go}/>}
+        {tab===5?<section>
+            <div className="range security-menu">
+                <button aria-pressed={!logins} onClick={()=>go(5)}>Трафик HTTPS</button>
+                <button aria-pressed={logins} onClick={()=>{location.hash='logins'}}>Неудачные входы</button>
+            </div>
+            {logins?<LoginFailures updated={data?.health.time}/>:<Security updated={data?.health.time}/>}
+        </section>:data&&<Page key={tab} data={data} tab={tab} days={days} go={go}/>}
         <footer><span>TickerPing · Telegram</span>Автообновление раз в минуту</footer></main></>
 }
 createRoot(document.getElementById('root')).render(<App/>)

@@ -8,6 +8,26 @@ geoip2 /var/lib/tickerping-geo/country.mmdb {
     auto_reload 1h;
     $tp_country country iso_code;
 }
+map $uri $tp_route {
+    default other;
+    ~*(^|/)\.env([./]|$) env;
+    ~*(^|/)\.(git|svn|hg)(/|$) vcs;
+    ~*(^|/)(wp-|wordpress|xmlrpc\.php) wordpress;
+    ~*(^|/)(phpmyadmin|adminer|phpinfo|actuator|cgi-bin|vendor/phpunit) tools;
+    ~*(^|/)(etc/passwd|etc/shadow|proc/self|\.ssh/) system;
+    ~^/admin(/|$) admin;
+    / root;
+}
+map $request_uri $tp_path {
+    default -;
+    ~^(?<tp_path_only>/[^?]*) $tp_path_only;
+}
+map "$tp_route:$status" $tp_detail {
+    default "";
+    ~^(env|vcs|wordpress|tools|system): " $request_method $tp_path";
+    ~:429$ " $request_method $tp_path";
+}
+log_format tp_security '$msec $remote_addr $tp_country $status $tp_route$tp_detail';
 limit_req_zone $binary_remote_addr zone=tp_admin:1m rate=5r/s;
 server {
     listen 443 ssl default_server;
@@ -16,8 +36,8 @@ server {
     ssl_certificate_key /etc/letsencrypt/live/tickerping-ip/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
     server_tokens off;
-    access_log off;
-    location ~ ^/admin(/(app\.css|app\.js|flags/[a-z][a-z]\.svg|api/stats|api/login-failures)?)?$ {
+    access_log /var/log/tickerping-https/access.log tp_security;
+    location ~ ^/admin(/(app\.css|app\.js|flags/[a-z][a-z]\.svg|api/stats|api/login-failures|api/security)?)?$ {
         limit_req zone=tp_admin burst=20 nodelay;
         limit_req_status 429;
         limit_except GET { deny all; }

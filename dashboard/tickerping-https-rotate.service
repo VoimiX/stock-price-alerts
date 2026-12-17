@@ -1,0 +1,7 @@
+[Unit]
+Description=Rotate TickerPing HTTPS log by size
+After=nginx.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/logrotate -s /var/lib/logrotate/tickerping-https.status /etc/tickerping/https.logrotate

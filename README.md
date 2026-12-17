@@ -36,6 +36,12 @@ TickerPing uses the `tp` schema. On upgrade, stop older instances before startin
 
 ## Admin dashboard
 
+### HTTPS traffic
+
+The **Security** tab (`/admin/#security`) summarizes the last 24 hours of HTTPS requests including dashboard traffic. The authenticated endpoint `/admin/api/security` caches aggregates for one minute. The nginx log contains epoch time, IP, country, HTTP status and a fixed route category. For flagged requests only, it also records the HTTP method and original path. Query strings, headers and request bodies are excluded. Older entries display a dash. Probe categories and rate limits are heuristics, separate from failed authentication.
+
+On Ubuntu create `/var/log/tickerping-https` as root:tickerping (0750) with `access.log` owned by www-data:tickerping (0640). Record the start time in epoch seconds in a group-readable `started` file on initial setup. Use the nginx example, install `dashboard/https.logrotate` as `/etc/tickerping/https.logrotate` and both `tickerping-https-rotate.*` units under `/etc/systemd/system/`. Run `nginx -t`, reload nginx, then run `systemctl daemon-reload` and `systemctl enable --now tickerping-https-rotate.timer`. The timer checks size every minute and retains four uncompressed archives plus the current file. The 5 MiB rotation threshold can be exceeded between checks.
+
 ### Failed sign-ins
 
 The dashboard's **Входы** tab (`/admin/#logins`) reads `GET /admin/api/login-failures` with the same Basic authentication as the dashboard. It lists 15 failures per page, newest first. Pass the last ID as `?before=ID` for older entries. An initial request without credentials only triggers the browser challenge. Each rejected request with a nonempty Authorization header generates one event, so repeated requests can produce multiple entries. Requests blocked by nginx before reaching the app are outside this log.
