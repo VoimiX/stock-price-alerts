@@ -41,7 +41,12 @@ internal fun Connection.refreshRsi(now: Instant) {
         Reading(IndicatorInput(Market.MOEX.symbol(it.getString(2)), it.getInt(1), it.getLong(3), it.getDouble(4)),
             it.getObject(5) as Double?, it.getString(6)?.let(RsiZone::valueOf))
     }
-    val indicators = indicatorsFor(changed.map { it.input })
+    // Bound each history query on a cold database while keeping one atomic refresh.
+    val indicators = buildMap {
+        for (batch in changed.chunked(5)) {
+            putAll(indicatorsFor(batch.map { it.input }))
+        }
+    }
     for ((input, previous, oldZone) in changed) {
         val value = indicators.getValue(input.symbol).rsi
         val zone = value?.let { rsiZone(it, oldZone) } ?: RsiZone.NORMAL
