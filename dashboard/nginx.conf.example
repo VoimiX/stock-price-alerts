@@ -22,10 +22,16 @@ map $request_uri $tp_path {
     default -;
     ~^(?<tp_path_only>/[^?]*) $tp_path_only;
 }
+# Log only the first eight parameter names. Never interpolate raw arguments.
+map $args $tp_keys {
+    "" -;
+    default !;
+    "~^([A-Za-z0-9_.%+~-]{1,64})(?:=[^&]*)?(?:&([A-Za-z0-9_.%+~-]{1,64})(?:=[^&]*)?)?(?:&([A-Za-z0-9_.%+~-]{1,64})(?:=[^&]*)?)?(?:&([A-Za-z0-9_.%+~-]{1,64})(?:=[^&]*)?)?(?:&([A-Za-z0-9_.%+~-]{1,64})(?:=[^&]*)?)?(?:&([A-Za-z0-9_.%+~-]{1,64})(?:=[^&]*)?)?(?:&([A-Za-z0-9_.%+~-]{1,64})(?:=[^&]*)?)?(?:&([A-Za-z0-9_.%+~-]{1,64})(?:=[^&]*)?)?(?:&.*)?$" "$1,$2,$3,$4,$5,$6,$7,$8";
+}
 map "$tp_route:$status" $tp_detail {
     default "";
-    ~^(env|vcs|wordpress|tools|system): " $request_method $tp_path";
-    ~:429$ " $request_method $tp_path";
+    ~^(env|vcs|wordpress|tools|system): " $request_method $tp_path $tp_keys $http_user_agent";
+    ~:(400|429)$ " $request_method $tp_path $tp_keys $http_user_agent";
 }
 log_format tp_security '$msec $remote_addr $tp_country $status $tp_route$tp_detail';
 limit_req_zone $binary_remote_addr zone=tp_admin:1m rate=5r/s;

@@ -53,6 +53,8 @@ class DashboardTest : PostgresTest() {
             assertEquals(401, get(path, null).statusCode())
             assertEquals(401, get("api/security", null).statusCode())
             assertEquals(200, get("api/security").statusCode())
+            assertEquals(400, get("api/security?page=0").statusCode())
+            assertEquals(400, get("api/security?page=bad").statusCode())
             assertEquals(0, json.readTree(get(path).body())["items"].size())
             assertEquals(401, get("", "Иван:secret:extra").statusCode())
             val report = get(path)

@@ -5,6 +5,46 @@ import kotlin.test.*
 import tickerping.admin.readActivity
 
 class HttpsActivityTest {
+    @Test fun badRequestsIncludeLegacyRowsAndRedactedDetails() {
+        val dir = Files.createTempDirectory("tp-bad-request")
+        try {
+            Files.writeString(dir.resolve("access.log"), listOf(
+                "99996.100 ::1 GB 400 other",
+                "99997.100 ::1 - 401 admin",
+                "99998.100 ::1 - 400 other  - - -",
+                "99999.100 ::1 FI 400 wordpress GET /demo token,page,,,,,, Demo Browser 2"
+            ).joinToString("\n"))
+            val result = readActivity(dir, 100000)
+            val rows = (result["recent"] as List<*>).map { it as Map<*, *> }
+            assertEquals(3, result["flagged"])
+            assertTrue(rows.all { it["kind"] == "badRequest" })
+            assertEquals("GET /demo", rows.first()["request"])
+            assertEquals(listOf("token", "page"), rows.first()["parameters"])
+            assertEquals("Demo Browser 2", rows.first()["userAgent"])
+            assertEquals("", rows[1]["request"])
+            assertEquals(false, rows.last()["parametersKnown"])
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun sevenPerPageAcrossArchives() {
+        val dir = Files.createTempDirectory("tp-pages")
+        try {
+            fun lines(range: IntRange) = range.joinToString("") { "99999.100 ::1 - 404 env GET /$it\n" }
+            Files.writeString(dir.resolve("access.log.1"), lines(1..10))
+            Files.writeString(dir.resolve("access.log"), lines(11..15))
+            fun requests(end: Int) = (readActivity(dir, 100000, end)["recent"] as List<*>)
+                .map { (it as Map<*, *>)["request"] }
+            assertEquals(3, readActivity(dir, 100000)["pages"])
+            assertEquals((15 downTo 9).map { "GET /$it" }, requests(Int.MAX_VALUE))
+            assertEquals((8 downTo 2).map { "GET /$it" }, requests(8))
+            assertEquals(listOf("GET /1"), requests(1))
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
     @Test fun rotatedFilesAndTimeWindow() {
         val dir = Files.createTempDirectory("tp-https")
         try {

@@ -211,7 +211,7 @@ function LoginFailures({updated}){
 
 const sections=['','messages','users','system','gateway','security']
 const currentTab=()=>location.hash==='#logins'?5:Math.max(0,sections.indexOf(location.hash.slice(1)))
-const reasons={env:'Файлы .env',vcs:'Файлы репозитория',wordpress:'WordPress',tools:'Служебные панели',system:'Системные файлы',rate:'Превышение лимита'}
+const reasons={badRequest:'Некорректный запрос',env:'Файлы .env',vcs:'Файлы репозитория',wordpress:'WordPress',tools:'Служебные панели',system:'Системные файлы',rate:'Превышение лимита'}
 const hourLabel=t=>time(t*1000).slice(0,5)
 
 function Traffic({data}){
@@ -237,13 +237,37 @@ function Traffic({data}){
     </article>
 }
 
-function RequestPath({value}){
-    const [expanded,toggle]=useState(false)
-    if(!value)return '—'
-    return <button className="request-path" title={value} aria-expanded={expanded}
-        onClick={()=>toggle(!expanded)} onKeyDown={e=>{if(e.key==='Escape')toggle(false)}}>
-        <bdi>{value}</bdi>
-    </button>
+function SuspiciousRequests({rows}){
+    const [opened,open]=useState(null)
+    const cols=['Время, МСК','IP-адрес','Страна','Категория','Запрос','HTTP']
+    return <article>
+        <h2>Последние подозрительные запросы</h2>
+        {!rows.length?<p className="quiet">Подозрительных запросов за период нет</p>:
+        <table className="requests">
+            <thead><tr>{cols.map(c=><th key={c}>{c}</th>)}</tr></thead>
+            {rows.map((r,i)=>{
+                const key=JSON.stringify([i,r])
+                const expanded=key===opened
+                const params=r.parametersKnown?r.parameters.map(k=>k+'=•••').join(' & ')||'Нет':'Нет данных'
+                const details=[['Метод',r.method],['Путь',r.path],['Параметры',params],['User-Agent',r.userAgent]]
+                return <tbody key={key} onKeyDown={e=>{if(e.key==='Escape')open(null)}}>
+                    <tr className="request-row" onClick={()=>open(expanded?null:key)}>
+                        {[incidentTime(r.ts),r.ip,<Country code={r.country}/>,reasons[r.kind],
+                            <button className="request-path" title={r.request} aria-expanded={expanded}
+                                aria-label={'Подробности запроса '+r.ip+' '+incidentTime(r.ts)}>
+                                <bdi>{r.request||'Подробнее'}</bdi>
+                            </button>,r.status].map((v,j)=><td key={j} data-label={cols[j]}>{v}</td>)}
+                    </tr>
+                    {expanded&&<tr className="request-info"><td colSpan={6}>
+                        <dl>{details.map(([title,value])=><div key={title}>
+                            <dt>{title}</dt><dd><bdi>{value||'Нет данных'}</bdi></dd>
+                        </div>)}</dl>
+                        {r.parameters?.length>0&&<small>Показаны имена первых 8 параметров. Значения не сохраняются.</small>}
+                    </td></tr>}
+                </tbody>
+            })}
+        </table>}
+    </article>
 }
 
 function CountryShares({countries,total}){
@@ -262,15 +286,17 @@ function CountryShares({countries,total}){
 }
 
 function Security({updated}){
+    const [page,goPage]=useState(1)
     const [data,set]=useState(null),[error,fail]=useState(false)
     useEffect(()=>{
         const controller=new AbortController()
-        fetch('/admin/api/security',{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)])})
+        fail(false)
+        fetch('/admin/api/security'+(page>1?'?page='+page:''),{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)])})
             .then(r=>{if(!r.ok)throw Error();return r.json()})
             .then(d=>{if(!controller.signal.aborted){set(d);fail(false)}})
             .catch(()=>{if(!controller.signal.aborted)fail(true)})
         return ()=>controller.abort()
-    },[updated])
+    },[updated,page])
     if(error)return <div role="alert">Не удалось загрузить статистику HTTPS. Нажмите «Обновить».</div>
     if(!data)return <p>Загрузка журнала HTTPS…</p>
     if(!data.available)return <article>Журнал HTTPS недоступен.</article>
@@ -286,10 +312,15 @@ function Security({updated}){
         </div>
         <Traffic data={data}/>
         <div className="logins">
-            <Table title="Последние подозрительные запросы" cols={['Время, МСК','IP-адрес','Страна','Категория','Запрос','HTTP']}
-                rows={data.recent.map(r=>[incidentTime(r.ts),r.ip,<Country code={r.country}/>,reasons[r.kind],<RequestPath key={r.ts+":"+r.request} value={r.request}/>,r.status])}
-                empty="Подозрительных запросов за период нет"/>
-            <small>Здесь показаны обращения к типовым путям сканирования и ответы 429. Это признаки для проверки. Обычный запрос пароля не учитывается как подозрительный.</small>
+            <SuspiciousRequests rows={data.recent}/>
+            {data.pages>1&&<div className="split">
+                <small>Страница {data.page} из {data.pages}</small>
+                <div className="range">
+                    <button disabled={data.page<=1} onClick={()=>goPage(data.page-1)}>Назад</button>
+                    <button disabled={data.page>=data.pages} onClick={()=>goPage(data.page+1)}>Далее</button>
+                </div>
+            </div>}
+            <small>Нажмите на строку, чтобы увидеть подробности. Здесь собраны ответы HTTP 400, 429 и обращения к типовым путям сканирования. Сами по себе они не доказывают атаку.</small>
             {data.limited&&<small>Рейтинг IP ограничен первыми 50 000 адресами.</small>}
             <div className="pair">
                 <Table title="Топ-10 IP" cols={['IP-адрес','Страна','Запросы']}

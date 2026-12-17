@@ -105,8 +105,11 @@ internal fun registerDashboard(server: HttpServer, admin: AdminConfig) {
                 ex.responseHeaders.set("Content-Type", "application/json")
                 try {
                     val query = ex.requestURI.rawQuery
-                    val data = if (path == "/admin/api/security") httpsActivity()
-                    else if (path == "/admin/api/login-failures") {
+                    val data = if (path == "/admin/api/security") {
+                        val page = if (query == null) 1 else query.takeIf { it.startsWith("page=") }
+                            ?.substringAfter('=')?.toIntOrNull()?.takeIf { it > 0 } ?: return@use status(400)
+                        httpsActivity(page)
+                    } else if (path == "/admin/api/login-failures") {
                         val before = if (query == null) Long.MAX_VALUE else
                             query.takeIf { it.startsWith("before=") }?.substringAfter('=')?.toLongOrNull()
                                 ?.takeIf { it > 0 } ?: return@use status(400)
