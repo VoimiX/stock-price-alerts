@@ -68,6 +68,7 @@ internal fun formatHealth(report: Map<String, Any?>): String = buildString {
             "telegram" -> "Telegram"
             "database-metrics" -> "Статистика БД"
             "delivery" -> "Dispatcher"
+            "rsi" -> "Расчёт RSI"
             "rankings" -> "Обновление рейтингов"
             "price-cleanup" -> "Очистка котировок"
             else -> name.removePrefix("prices-")

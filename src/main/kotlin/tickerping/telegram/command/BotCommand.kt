@@ -9,6 +9,7 @@ import tickerping.monitoring.quoteStatus
 import tickerping.persistence.rows
 import tickerping.ranking.TopPeriod
 import tickerping.ranking.topCache
+import tickerping.ranking.rsiReport
 import tickerping.telegram.acceptDraft
 import tickerping.telegram.cancelDraft
 import tickerping.telegram.formatHealth
@@ -45,6 +46,8 @@ ${marketIntro()}
 /top_month — за 30 дней
 
 В рейтинги попадают акции с изменением цены от 1%. Нажми на тикер, чтобы открыть график.
+
+/rsi — акции Мосбиржи с RSI(14) до 30 или от 70. Сообщу о входе в зону и выходе из неё.
 
 🕒 /status — когда обновились котировки
 
@@ -87,11 +90,13 @@ private fun singleReply(
 ) = BotCommand(name, description, access) { ctx -> listOfNotNull(execute(ctx)) }
 
 private val commands = buildList {
+    add(singleReply("/health", "Состояние сервиса", Access.ADMIN) { formatHealth(healthReport()) })
     for (period in TopPeriod.entries) {
         add(BotCommand(period.command, "Топ-5 за ${period.label}") {
             topCache.get(period)
         })
     }
+    add(singleReply("/rsi", "Перекупленность и перепроданность") { rsiReport() })
     add(singleReply("/list", "Список акций и пороги") { watchList() })
     add(singleReply("/status", "Статус котировок") { quoteStatus() })
     add(singleReply("/feedback", "Написать отзыв", Access.USER) { submitFeedback(it.chat, it.admin, it.args) })
@@ -108,7 +113,6 @@ private val commands = buildList {
         } else replyToFeedback(it.admin, it.args)
     })
     add(singleReply("/user_stats", "Статистика пользователей", Access.ADMIN) { userStats() })
-    add(singleReply("/health", "Состояние сервиса", Access.ADMIN) { formatHealth(healthReport()) })
     add(singleReply("/errors", "Последние 10 предупреждений и ошибок", Access.ADMIN) { errorLog.report() })
     add(singleReply("/watch", "Добавить правило", Access.ADMIN) { editWatch(it.text, false, it.watchChanged) })
     add(singleReply("/remove", "Удалить правило", Access.ADMIN) { editWatch(it.text, true, it.watchChanged) })

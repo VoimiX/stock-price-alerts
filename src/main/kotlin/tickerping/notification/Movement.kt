@@ -36,6 +36,10 @@ internal fun Connection.enqueueMovement(stockId: Int, symbol: String, current: Q
     fun quote(price: BigDecimal) = price.toPlainString().replace('.', ',') + currency
     val move = "$arrow ${pct.toPlainString().replace('.', ',')}% за $duration"
     val prices = "${quote(reference.price)} (${start.format(timeFormat)}) → ${quote(current.price)} (${end.format(timeFormat)}) МСК"
+    enqueueStockAlert(stockId, "$move\n$prices")
+}
+
+internal fun Connection.enqueueStockAlert(stockId: Int, body: String) {
     // One queue entry per recipient. The null chat is reserved for the configured administrator.
     change("""insert into messages(stock_id, body, chat_id)
         select ?, ?, recipient from (
@@ -44,5 +48,5 @@ internal fun Connection.enqueueMovement(stockId: Int, symbol: String, current: Q
             select telegram_id from bot_users
             where not is_blocked and telegram_id > 0 and telegram_id <> ?
         ) audience order by recipient nulls first""",
-        stockId, "$move\n$prices", appConfig.telegram?.adminId ?: 0L)
+        stockId, body, appConfig.telegram?.adminId ?: 0L)
 }

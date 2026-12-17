@@ -2,7 +2,7 @@ package tickerping.notification
 
 import tickerping.market.Market
 
-private val rankingTicker = Regex("""(?m)^(?:([A-Z]+):)?([A-Z][A-Z0-9.-]*) +[+-]\d+,\d+%$""")
+private val rankingTicker = Regex("""(?m)^(?:([A-Z]+):)?([A-Z][A-Z0-9.-]*)(?: +[+-]\d+,\d+%| · RSI \d+,\d · \d\d\.\d\d \d\d:\d\d)$""")
 
 private fun rankingLinks(text: String): List<Map<String, Any>> =
     rankingTicker.findAll(text).mapNotNull { match ->

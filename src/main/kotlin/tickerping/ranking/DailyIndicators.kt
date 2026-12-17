@@ -62,7 +62,9 @@ private fun wilderRsi(prices: List<Double>): Double? {
     return if (gain + loss == 0.0) null else 100 * gain / (gain + loss)
 }
 
-internal fun Connection.indicatorsFor(leaders: List<Mover>): Map<String, DailyIndicators> {
+internal data class IndicatorInput(val symbol: String, val id: Int, val ts: Long, val price: Double)
+
+internal fun Connection.indicatorsFor(leaders: List<IndicatorInput>): Map<String, DailyIndicators> {
     val stocks = leaders.filter { Market.fromSymbol(it.symbol) == Market.MOEX }
     if (stocks.isEmpty()) return emptyMap()
     // ts marks the end of a minute. A quote stamped midnight belongs to the preceding day.

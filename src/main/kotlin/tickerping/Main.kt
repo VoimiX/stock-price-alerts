@@ -68,6 +68,7 @@ fun main() {
 
             startMonitor()
             tickerping.ranking.startRankingRefresh()
+            tickerping.ranking.startRsi()
             startTelegram(it)
         }
         server.start()

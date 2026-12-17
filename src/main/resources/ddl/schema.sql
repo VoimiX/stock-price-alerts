@@ -16,6 +16,13 @@ create table if not exists prices (
     primary key (stock_id, ts)
 );
 
+create table if not exists rsi_state (
+    stock_id integer primary key references stocks(id) on delete cascade,
+    ts bigint not null,
+    rsi double precision check (rsi between 0 and 100),
+    zone text not null check (zone in ('LOW', 'NORMAL', 'HIGH'))
+);
+
 create table if not exists watches (
     symbol text not null,
     days integer not null,

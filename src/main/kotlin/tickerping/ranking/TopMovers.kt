@@ -44,7 +44,9 @@ internal fun Connection.topMovers(period: TopPeriod, now: Instant = Instant.now(
     val groups = listOf("🟩 Топ-$TOP_LIMIT по росту" to 1, "🟥 Топ-$TOP_LIMIT по падению" to -1).map { (title, sign) ->
         title to moves.filter { it.pct.signum() == sign }.take(TOP_LIMIT)
     }.filter { it.second.isNotEmpty() }
-    val indicators = indicatorsFor(groups.flatMap { it.second })
+    val indicators = indicatorsFor(groups.flatMap { it.second }.map {
+        IndicatorInput(it.symbol, it.id, it.ts, it.price)
+    })
     return groups.map { (title, leaders) ->
         leaders.joinToString("\n\n", prefix = "$title за ${period.label}:\n") { (symbol, pct) ->
             val value = pct.setScale(2, RoundingMode.HALF_UP).toPlainString().replace('.', ',')

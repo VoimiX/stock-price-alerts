@@ -53,6 +53,7 @@ class LifecycleTest {
     fun menuFiltersByRole() {
         val guest = menu(false).map { it.name }
         val admin = menu(true).map { it.name }
+        assertEquals("/health", admin.first())
         assertEquals("/feedback", guest[guest.indexOf("/status") + 1])
         assertFalse("/feedback" in admin)
         assertTrue(listOf("/health", "/errors", "/watch", "/remove", "/reply", "/inbox", "/user_stats")
