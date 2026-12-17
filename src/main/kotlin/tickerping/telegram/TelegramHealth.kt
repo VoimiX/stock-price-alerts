@@ -83,7 +83,8 @@ internal fun formatHealth(report: Map<String, Any?>): String = buildString {
         appendLine("Размер БД · ${storage.sizeBytes.megabytes()}")
         appendLine("Данные котировок · ${storage.pricesTableBytes.megabytes()}")
         appendLine("Индексы котировок · ${storage.pricesIndexBytes.megabytes()}")
-        appendLine("Котировок · " + "%,d".format(Locale.ROOT, storage.quoteCount).replace(',', ' '))
+        val estimate = storage.quoteCount?.let { "≈ " + "%,d".format(Locale.ROOT, it).replace(',', ' ') }
+        appendLine("Котировок · ${estimate ?: "нет данных"}")
         appendLine()
     }
     report["failedUpdates"]?.let { appendLine("Пропущено входящих обновлений: $it") }

@@ -143,7 +143,7 @@ function Page({data,tab,days,go}){
         <div className="cards">
             <Card icon={Cpu} label="CPU сервера" value={res.environmentCpuPercent==null?'—':res.environmentCpuPercent+'%'} note="Текущая нагрузка"/>
             <Card icon={MemoryStick} color="violet" label="Память JVM" value={mb(res.processResidentBytes)} note="Оперативная память"/>
-            <Card icon={Database} color="green" label="PostgreSQL" value={mb(h.database.storage?.sizeBytes)} note={fmt(h.database.storage?.quoteCount)+' котировок'}/>
+            <Card icon={Database} color="green" label="PostgreSQL" value={mb(h.database.storage?.sizeBytes)} note={h.database.storage?.quoteCount == null ? 'Котировок · нет данных' : 'Котировок · ≈ '+fmt(h.database.storage.quoteCount)}/>
             <Card icon={Clock3} color="amber" label="Время работы" value={Math.floor(h.uptimeSeconds/3600)+' ч '+Math.floor(h.uptimeSeconds/60)%60+' мин'} note="С запуска JVM"/>
         </div>
         <History updated={h.time}/>

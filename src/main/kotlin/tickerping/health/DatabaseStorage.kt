@@ -11,7 +11,7 @@ internal data class DatabaseStorage(
     val sizeBytes: Long,
     val pricesTableBytes: Long,
     val pricesIndexBytes: Long,
-    val quoteCount: Long,
+    val quoteCount: Long?,
     val measuredAt: String
 )
 
@@ -38,7 +38,9 @@ private fun measureStorage(): DatabaseStorage =
         isReadOnly = true
         createStatement().use { it.execute("set local statement_timeout = '10s'") }
         rows("""select pg_database_size(current_database()), pg_table_size('tp.prices'),
-            pg_indexes_size('tp.prices'), count(*) from tp.prices""") {
-            DatabaseStorage(it.getLong(1), it.getLong(2), it.getLong(3), it.getLong(4), Instant.now().toString())
+            pg_indexes_size('tp.prices'), reltuples::bigint
+            from pg_catalog.pg_class where oid = 'tp.prices'::regclass""") {
+            DatabaseStorage(it.getLong(1), it.getLong(2), it.getLong(3), it.getLong(4).takeIf { count -> count >= 0 },
+                Instant.now().toString())
         }.single()
     }
