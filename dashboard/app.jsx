@@ -194,7 +194,7 @@ function LoginFailures({updated}){
     return <section className="logins">
         <small>Последние 30 дней · Время московское · Страна определена по IP</small>
         {error?<div role="alert">Не удалось загрузить журнал. Нажмите «Обновить».</div>:!result?<p>Загрузка журнала…</p>:
-            <Table title="Неудачные входы" cols={['Дата и время','Логин','IP-адрес','Страна','Длина пароля','Попыток с IP','С IP под этим логином']}
+            <Table title="Неудачные входы" cols={['Дата и время','Логин','IP-адрес','Страна','Длина пароля','Всего попыток с IP','Попыток с этим логином и IP']}
                 rows={result.items.map(item=>[incidentTime(Date.parse(item.time)/1000),
                     <bdi>{item.login??'Не указан'}</bdi>,item.ip,<Country code={item.country}/>,item.length??"—",item.ipTotal??"—",item.login?item.loginTotal??"—":"—"])}
                 empty="За этот период неудачных входов нет"/>}
