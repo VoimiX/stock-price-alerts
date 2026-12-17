@@ -122,8 +122,8 @@ internal fun formatRsi(values: List<RsiRow>): String {
                     if (ts < cutoff) append(" · ${quoteTime.format(Instant.ofEpochSecond(ts))}")
                 }
             }
-            group("🟢 Перепроданность ≤ 30", available.filter { it.value!! <= 30 })
-            group("🔴 Перекупленность ≥ 70", available.filter { it.value!! >= 70 }.asReversed())
+            group("🔴 Перепроданность ≤ 30", available.filter { it.value!! <= 30 })
+            group("🟢 Перекупленность ≥ 70", available.filter { it.value!! >= 70 }.asReversed())
         }
         if (available.size < values.size) append("\n\nНет данных RSI для ${values.size - available.size} из ${values.size} бумаг.")
     }

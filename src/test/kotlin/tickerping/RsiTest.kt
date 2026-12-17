@@ -95,8 +95,8 @@ class RsiTest : PostgresTest() {
         val text = formatRsi(listOf(RsiRow("X5", 15.7, t), RsiRow("GAZP", 20.0, t - 1800),
             RsiRow("SBER", 80.0, t), RsiRow("VKCO", 80.1, t - 1860)))
         assertContains(text, "🕒 17.12 · 22:22–22:52 МСК")
-        assertContains(text, "🟢 Перепроданность ≤ 30 · 2 акции\nX5 · 15,7\nGAZP · 20,0\n\n")
-        assertContains(text, "🔴 Перекупленность ≥ 70 · 2 акции\nVKCO · 80,1 · 17.12 22:21\nSBER · 80,0")
+        assertContains(text, "🔴 Перепроданность ≤ 30 · 2 акции\nX5 · 15,7\nGAZP · 20,0\n\n")
+        assertContains(text, "🟢 Перекупленность ≥ 70 · 2 акции\nVKCO · 80,1 · 17.12 22:21\nSBER · 80,0")
         val payload = OutgoingMessage(text, null, null, null, "2").telegramPayload("1")
         val entities = payload["entities"] as List<*>
         fun spans(type: String) = entities.filterIsInstance<Map<*, *>>().filter { it["type"] == type }.map {
