@@ -1,0 +1,16 @@
+table inet tickerping_input {
+    chain input {
+        type filter hook input priority filter; policy drop;
+        iifname "lo" accept
+        ct state established,related accept
+        iifname "ens3" meta nfproto ipv4 udp sport 67 udp dport 68 accept
+        iifname "ens3" meta nfproto ipv6 udp sport 547 udp dport 546 accept
+        meta l4proto ipv6-icmp accept
+        ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem, echo-request, echo-reply } accept
+        ct state invalid limit rate 1/second burst 10 packets log group 42 snaplen 80
+        ct state invalid counter drop
+        ct state new tcp dport { 22, 80, 443 } counter accept
+        limit rate 2/second burst 20 packets log group 42 snaplen 80
+        counter drop
+    }
+}

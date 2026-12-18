@@ -210,7 +210,7 @@ function LoginFailures({updated}){
 }
 
 const sections=['','messages','users','system','gateway','security']
-const currentTab=()=>['#logins','#ssh'].includes(location.hash)?5:Math.max(0,sections.indexOf(location.hash.slice(1)))
+const currentTab=()=>['#logins','#ssh','#firewall'].includes(location.hash)?5:Math.max(0,sections.indexOf(location.hash.slice(1)))
 const reasons={http:'Запрос по HTTP',router:'Панели роутеров',auth:'Неудачная авторизация',forbidden:'Доступ запрещён',server:'Ошибка сервера',badRequest:'Некорректный запрос',env:'Файлы .env',vcs:'Файлы репозитория',wordpress:'WordPress',tools:'Служебные панели',system:'Системные файлы',rate:'Превышение лимита'}
 const hourLabel=t=>time(t*1000).slice(0,5)
 
@@ -400,14 +400,65 @@ function SshChart({data,title,failed}){
     </article>
 }
 
+function Firewall({report,error}){
+    const [selected,select]=useState(23)
+    const data=report.firewall
+    if(!data)return <article>Данные файрвола недоступны</article>
+    const {hours,logged,ports,sources,countries}=data
+    const peak=Math.max(1,...hours.map(h=>h.total||0))
+    const label=h=>hourLabel(h.ts)+'–'+hourLabel(h.ts+3600)
+    const value=h=>h.total==null?'Нет замеров':fmt(h.total)
+    const active=hours[selected]
+    return <section className="ssh firewall">
+        <small>Входящий трафик · {incidentTime(report.asOf)} МСК · Сбор раз в 2 минуты</small>
+        {(error||Date.now()/1000-report.asOf>300)&&<div role="alert">Сводка устарела. Показаны последние доступные данные.</div>}
+        <div className="cards">
+            <Card icon={ShieldAlert} label="Отброшено" value={data.total} note="С загрузки входных правил"/>
+            <Card icon={Activity} label="За период" color="amber" value={hours.some(h=>h.total!=null)?hours.reduce((n,h)=>n+(h.total||0),0):null} note={'По замерам с '+incidentTime(data.since)+' МСК'}/>
+            <Card icon={LayoutGrid} label="В журнале" color="violet" value={logged} note="Выборка TCP и UDP за 24 часа"/>
+            <Card icon={Server} label="Частый порт" color="green" value={ports?.[0]?.[0]} note={ports?.length?[ports[0][2],fmt(ports[0][1])+' пак.'].filter(Boolean).join(' · '):'Нет записей'}/>
+        </div>
+        <article>
+            <div className="split"><h2>Отброшенные пакеты · 24 часа</h2><small>МСК</small></div>
+            <div className="traffic-key"><b>{label(active)}</b><strong>{value(active)}</strong></div>
+            <div className="traffic">{hours.map((h,i)=>
+                <button key={i} aria-pressed={i===selected} aria-label={label(h)+' · '+value(h)}
+                    disabled={h.total==null} onClick={()=>select(i)} onFocus={()=>select(i)} onPointerEnter={()=>select(i)}>
+                    <i style={{height:100*h.total/peak+'%',minHeight:h.total?2:0}}/>
+                </button>)}</div>
+            <div className="traffic-axis">{[0,6,12,18,24].map(i=><small key={i}>{hourLabel(hours[0].ts+i*3600)}</small>)}</div>
+            <small>Серые интервалы без замеров. График учитывает DROP основной цепочки. Блокировки SSH показаны отдельно.</small>
+        </article>
+        <div className="logins">
+            <h2>Выборка из журнала · 24 часа</h2>
+            <small>Частота записи ограничена. Доля страны рассчитана от всех пакетов в выборке. Сервис указан по порту назначения и протоколу. Совпадение не означает, что он запущен.</small>
+            {data.limited&&<small>Статистика IP и стран ограничена 20 000 адресами.</small>}
+            {logged==null?<div role="alert">Журнал недоступен</div>:!logged?<article>Записей пока нет</article>:<>
+                <div className="pair">
+                    <Table title="Топ-10 портов по отброшенным пакетам" cols={['Порт','Сервис','Отброшено']} rows={ports.map(([key,n,name])=>[key,name||'—',fmt(n)])}/>
+                    <Table title="Топ-10 стран по отброшенным пакетам" cols={['Страна','Уникальные IP','Отброшено','Доля']}
+                        rows={countries.map(([code,n,unique])=>[
+                            <Country code={code}/>,fmt(unique),fmt(n),
+                            100*n/logged<0.01?'<0,01%':fmt(+(100*n/logged).toFixed(2))+'%'
+                        ])}/>
+                </div>
+                <Table title="Топ-10 IP по отброшенным пакетам" cols={['IP-адрес','Страна','Отброшено']}
+                    rows={sources.map(r=>[<bdi>{r.ip}</bdi>,<Country code={r.country}/>,fmt(r.count)])}/>
+                <small>Последняя запись · {incidentTime(data.latest)} МСК · Геолокация <a href="https://db-ip.com/" target="_blank" rel="noreferrer">DB-IP</a></small>
+            </>}
+        </div>
+    </section>
+}
+
 function SshBan({row,offline}){
+    if(row.subnet&&!row.banned)return <span className="ssh-ban">По подсети<br/>{row.subnet}</span>
     if(offline)return 'Нет данных'
-    if(!row.banned)return 'Нет блокировки'
+    if(!row.banned)return 'Нет бана Fail2ban'
     return <span><b className="ssh-ban">Блокировка{row.banCount?' №'+row.banCount:''}</b><br/>
         {row.bannedUntil?'до '+incidentTime(row.bannedUntil)+' МСК':'Срок неизвестен'}</span>
 }
 
-function SshPanel({updated}){
+function SshPanel({updated,firewall}){
     const [data,set]=useState(null),[error,fail]=useState(false)
     const [filter,choose]=useState('all'),[page,move]=useState(1)
     useEffect(()=>{
@@ -418,8 +469,9 @@ function SshPanel({updated}){
             .catch(()=>{if(!controller.signal.aborted)fail(true)})
         return ()=>controller.abort()
     },[updated])
-    if(!data?.hours)return <article>{error||data?'Сводка SSH недоступна':'Загрузка сводки SSH…'}</article>
-    const sources=data.sources.filter(r=>filter==='all'||(filter==='blocked'?r.banned:r.accepted>0))
+    if(!data?.hours)return <article>{error||data?'Сводка недоступна':'Загрузка сводки…'}</article>
+    if(firewall)return <Firewall report={data} error={error}/>
+    const sources=data.sources.filter(r=>filter==='all'||(filter==='blocked'?(r.banned||r.subnet):r.accepted>0))
     const pages=Math.max(1,Math.ceil(sources.length/7)),current=Math.min(page,pages)
     const offline=data.blocked==null
     return <section className="ssh">
@@ -430,20 +482,26 @@ function SshPanel({updated}){
             <Card icon={ShieldAlert} color="amber" label="Отказы" value={data.failed} note="Неудачные попытки"/>
             <Card icon={KeyRound} color="green" label="Успешные входы" value={data.accepted} note="Включая автоматизацию"/>
             <Card icon={Users} label="IP-адреса" value={fmt(data.sources.length)+(data.truncated?'+':'')} note="Входы и блокировки"/>
-            <Card icon={Server} color="violet" label="Заблокировано" value={data.blocked} note="IP в Fail2ban на момент сбора"/>
+            <Card icon={Server} color="violet" label="Баны Fail2ban" value={data.blocked} note="IP в Fail2ban на момент сбора"/>
         </div>
         <div className="pair">
             <SshChart data={data} title="Отказы по часам" failed/>
             <SshChart data={data} title="Успешные входы по часам"/>
         </div>
+        <div className="logins ssh-networks">
+            <Table title="Заблокированные подсети" cols={['Подсеть','Страна','Адресов','Порт','Срок','Отброшено пакетов']}
+                rows={(data.subnets||[]).map(n=>[<bdi>{n.cidr}</bdi>,<Country code={n.country}/>,fmt(n.size),'TCP/22','Бессрочно',fmt(n.packets)])}
+                empty={data.subnets==null?'Данные nftables недоступны':'Заблокированных подсетей нет'}/>
+            {!!data.subnets?.length&&<small>nftables · Пакеты с момента загрузки правила. Один вход может вызвать несколько пакетов.</small>}
+        </div>
         <div className="logins">
             <div className="range request-tabs">{[['all','Все IP'],['accepted','Успешные входы'],['blocked','Заблокированные']].map(([key,title])=>
                 <button key={key} aria-pressed={filter===key} onClick={()=>{choose(key);move(1)}}>{title}</button>)}</div>
             {data.truncated&&<small>Таблица ограничена 1 000 адресами. Итоги включают все попытки.</small>}
-            <Table title="Источники SSH" cols={['IP-адрес','Страна','Отказы','Входы','Последняя попытка, МСК','Fail2ban']}
+            <Table title="Источники SSH" cols={['IP-адрес','Страна','Отказы','Входы','Последняя попытка, МСК','Блокировка']}
                 rows={sources.slice((current-1)*7,current*7).map(r=>[<bdi>{r.ip}</bdi>,<Country code={r.country}/>,fmt(r.failed),fmt(r.accepted),
                     r.last?incidentTime(r.last):'—',<SshBan row={r} offline={offline}/>])}
-                empty={filter==='blocked'?(offline?'Нет данных Fail2ban':'Активных блокировок нет'):'Нет попыток за этот период'}/>
+                empty={filter==='blocked'?(offline?'Нет данных Fail2ban':'Нет известных заблокированных IP'):'Нет попыток за этот период'}/>
             {pages>1&&<div className="split"><small>Страница {current} из {pages}</small>
                 <div className="range"><button disabled={current===1} onClick={()=>move(current-1)}>Назад</button>
                 <button disabled={current===pages} onClick={()=>move(current+1)}>Далее</button></div></div>}
@@ -484,8 +542,9 @@ function App(){
                 <button aria-pressed={securityTab==='#security'} onClick={()=>go(5)}>Трафик HTTP(S)</button>
                 <button aria-pressed={securityTab==='#logins'} onClick={()=>{location.hash='logins'}}>Неудачные входы</button>
                 <button aria-pressed={securityTab==='#ssh'} onClick={()=>{location.hash='ssh'}}>Безопасность SSH</button>
+                <button aria-pressed={securityTab==='#firewall'} onClick={()=>{location.hash='firewall'}}>Файрвол</button>
             </div>
-            {securityTab==='#ssh'?<SshPanel updated={data?.health.time}/>:securityTab==='#logins'?<LoginFailures updated={data?.health.time}/>:<Security updated={data?.health.time}/>}
+            {['#ssh','#firewall'].includes(securityTab)?<SshPanel firewall={securityTab==='#firewall'} updated={data?.health.time}/>:securityTab==='#logins'?<LoginFailures updated={data?.health.time}/>:<Security updated={data?.health.time}/>}
         </section>:data&&<Page key={tab} data={data} tab={tab} days={days} go={go}/>}
         <footer><span>TickerPing · Telegram</span>Автообновление раз в минуту</footer></main></>
 }

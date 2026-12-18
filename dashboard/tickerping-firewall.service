@@ -1,0 +1,20 @@
+[Unit]
+Description=Record rate-limited TickerPing firewall drop metadata
+After=tickerping-input.service
+
+[Service]
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/tickerping/firewall_log.py
+Restart=always
+RestartSec=10
+LogsDirectory=tickerping-firewall
+LogsDirectoryMode=0700
+UMask=0077
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+Nice=15
+
+[Install]
+WantedBy=multi-user.target

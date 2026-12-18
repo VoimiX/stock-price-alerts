@@ -1,4 +1,7 @@
 import unittest
+from unittest.mock import patch
+import json
+from ssh_report import add_subnets
 from ssh_report import activity, ban_details
 import sqlite3
 import tempfile
@@ -39,3 +42,27 @@ class ReportTest(unittest.TestCase):
             row = activity([], bans, str, start + 1)['sources'][0]
             self.assertEqual((5, start + 604800), (row['banCount'], row['bannedUntil']))
             self.assertIsNone(ban_details(line.replace('18 17:', '18 18:'), path)['2001:db8::1'][1])
+
+    @patch('ssh_report.subprocess.check_output')
+    def test_subnets(self, nft):
+        def match(protocol, field, value):
+            payload = dict(protocol=protocol, field=field)
+            return dict(match=dict(op='==', left=dict(payload=payload), right=value))
+
+        def rule(port):
+            src = match('ip', 'saddr', dict(prefix=dict(addr='192.0.2.0', len=24)))
+            return dict(rule=dict(expr=[src, match('tcp', 'dport', port),
+                                        dict(counter=dict(packets=0)), dict(drop=None)]))
+
+        data = dict(sources=[dict(ip='192.0.2.7'), dict(ip='192.0.3.7')])
+        nft.return_value = json.dumps(dict(nftables=[rule(443)]))
+        add_subnets(data)
+        self.assertEqual([], data['subnets'])
+        nft.return_value = json.dumps(dict(nftables=[rule(22)]))
+        add_subnets(data)
+        self.assertEqual([dict(cidr='192.0.2.0/24', size=256, packets=0)], data['subnets'])
+        self.assertEqual('192.0.2.0/24', data['sources'][0]['subnet'])
+        self.assertNotIn('subnet', data['sources'][1])
+        nft.side_effect = OSError()
+        add_subnets(data)
+        self.assertIsNone(data['subnets'])
