@@ -1,0 +1,19 @@
+[Unit]
+Description=Publish SSH activity totals for TickerPing
+After=fail2ban.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/tickerping/ssh_report.py
+Group=tickerping
+RuntimeDirectory=tickerping-ssh
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+UMask=0027
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+RestrictAddressFamilies=AF_UNIX
+TimeoutStartSec=50
+Nice=15

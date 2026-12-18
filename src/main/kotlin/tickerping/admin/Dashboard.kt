@@ -109,7 +109,11 @@ internal fun registerDashboard(server: HttpServer, admin: AdminConfig) {
                 ex.responseHeaders.set("Content-Type", "application/json")
                 try {
                     val query = ex.requestURI.rawQuery
-                    val data = if (path == "/admin/api/security") {
+                    val data = if (path == "/admin/api/security" && query == "ssh=1") {
+                        val report = Path.of("/run/tickerping-ssh/report.json")
+                        if (!Files.isReadable(report)) return@use status(503)
+                        Files.newInputStream(report).use { json.readTree(it.readNBytes(262144)) }
+                    } else if (path == "/admin/api/security") {
                         val errors = query?.startsWith("errorsPage=") == true
                         val page = if (query == null) 1 else query.takeIf { errors || it.startsWith("page=") }
                             ?.substringAfter('=')?.toIntOrNull()?.takeIf { it > 0 } ?: return@use status(400)

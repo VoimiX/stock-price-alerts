@@ -36,6 +36,12 @@ TickerPing uses the `tp` schema. On upgrade, stop older instances before startin
 
 ## Admin dashboard
 
+### SSH security
+
+Install fail2ban, nftables, python3-systemd and python3-maxminddb on Ubuntu. Install dashboard/tickerping-ssh.local in /etc/fail2ban/jail.d/ for SSH on port 22. Check with fail2ban-client -t and enable the sshd jail. Install dashboard/tickerping-history.local in /etc/fail2ban/fail2ban.d/ for 30-day history retention. The initial threshold is five failures in ten minutes. Bans last 8 hours, 1 day, 3 days, then 7 days. The report reads active deadlines from fail2ban-client and counts from the read-only SQLite bips table. Keep a second session available while testing.
+
+Install ssh_report.py as root under /usr/local/lib/tickerping and the matching tickerping-ssh.service and .timer under /etc/systemd/system. Run systemctl daemon-reload and systemctl enable --now tickerping-ssh.timer. The timer publishes a read-only summary every two minutes. The authenticated dashboard at /admin/#ssh reads /admin/api/security?ssh=1. Counts use available sshd Accepted and Failed journal entries from the last 24 hours. Active bans come from the sshd jail and can differ from failure counts. Country lookup reuses the dashboard GeoIP database.
+
 ### HTTP and HTTPS traffic
 
 Install dashboard/nginx_reasons.py under /usr/local/lib/tickerping and the matching tickerping-reasons.socket and .service under /etc/systemd/system. Enable the socket before reloading nginx. The HTTPS virtual host sends info-level diagnostics over a local Unix datagram socket. Only recognized reasons are persisted under /var/log/tickerping-reasons with a timestamp and request ID (1 MiB per file, four backups). The matcher pairs a worker PID and connection number with the next HTTP/1 request completion within five seconds. Do not use this pairing with multiplexed HTTP/2 or HTTP/3. Unknown, lost and expired diagnostics stay unavailable.

@@ -1,0 +1,12 @@
+[sshd]
+enabled = true
+backend = systemd
+port = 22
+banaction = nftables-multiport
+maxretry = 5
+findtime = 600
+bantime = 28800
+bantime.increment = true
+bantime.multipliers = 1 3 9 21
+bantime.maxtime = 7d
+usedns = no

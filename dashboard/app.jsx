@@ -210,7 +210,7 @@ function LoginFailures({updated}){
 }
 
 const sections=['','messages','users','system','gateway','security']
-const currentTab=()=>location.hash==='#logins'?5:Math.max(0,sections.indexOf(location.hash.slice(1)))
+const currentTab=()=>['#logins','#ssh'].includes(location.hash)?5:Math.max(0,sections.indexOf(location.hash.slice(1)))
 const reasons={http:'Запрос по HTTP',router:'Панели роутеров',auth:'Неудачная авторизация',forbidden:'Доступ запрещён',server:'Ошибка сервера',badRequest:'Некорректный запрос',env:'Файлы .env',vcs:'Файлы репозитория',wordpress:'WordPress',tools:'Служебные панели',system:'Системные файлы',rate:'Превышение лимита'}
 const hourLabel=t=>time(t*1000).slice(0,5)
 
@@ -383,9 +383,78 @@ function Security({updated}){
     </section>
 }
 
+function SshChart({data,title,failed}){
+    const [index,select]=useState(23)
+    const values=data.hours.map(h=>failed?h.flagged:h.total-h.flagged)
+    const peak=Math.max(1,...values)
+    const label=i=>hourLabel(data.hours[i].ts)+'–'+hourLabel(data.hours[i].ts+3600)
+    return <article className={failed?'ssh-failed':'ssh-ok'}>
+        <h2>{title}</h2>
+        <div className="traffic-key"><b>{label(index)} МСК</b><strong>{fmt(values[index])}</strong></div>
+        <div className="traffic">{values.map((v,i)=>
+            <button key={i} aria-pressed={i===index} aria-label={label(i)+' · '+fmt(v)}
+                onClick={()=>select(i)} onFocus={()=>select(i)} onPointerEnter={()=>select(i)}>
+                <i style={{height:100*v/peak+'%',minHeight:v?2:0}}/>
+            </button>)}</div>
+        <div className="traffic-axis">{[0,6,12,18,24].map(i=><small key={i}>{hourLabel(data.since+i*3600)}</small>)}</div>
+    </article>
+}
+
+function SshBan({row,offline}){
+    if(offline)return 'Нет данных'
+    if(!row.banned)return 'Нет блокировки'
+    return <span><b className="ssh-ban">Блокировка{row.banCount?' №'+row.banCount:''}</b><br/>
+        {row.bannedUntil?'до '+incidentTime(row.bannedUntil)+' МСК':'Срок неизвестен'}</span>
+}
+
+function SshPanel({updated}){
+    const [data,set]=useState(null),[error,fail]=useState(false)
+    const [filter,choose]=useState('all'),[page,move]=useState(1)
+    useEffect(()=>{
+        const controller=new AbortController()
+        fetch('/admin/api/security?ssh=1',{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(10000)])})
+            .then(r=>r.ok?r.json():Promise.reject())
+            .then(d=>{if(!controller.signal.aborted){set(d);fail(false)}})
+            .catch(()=>{if(!controller.signal.aborted)fail(true)})
+        return ()=>controller.abort()
+    },[updated])
+    if(!data?.hours)return <article>{error||data?'Сводка SSH недоступна':'Загрузка сводки SSH…'}</article>
+    const sources=data.sources.filter(r=>filter==='all'||(filter==='blocked'?r.banned:r.accepted>0))
+    const pages=Math.max(1,Math.ceil(sources.length/7)),current=Math.min(page,pages)
+    const offline=data.blocked==null
+    return <section className="ssh">
+        <small>Последние 24 часа · {incidentTime(data.since)} — {incidentTime(data.asOf)} МСК · Сбор раз в 2 минуты</small>
+        {(error||Date.now()/1000-data.asOf>300)&&<div role="alert">Сводка устарела. Показаны последние доступные данные.</div>}
+        {offline&&<div role="alert">Статус блокировок Fail2ban недоступен.</div>}
+        <div className="cards">
+            <Card icon={ShieldAlert} color="amber" label="Отказы" value={data.failed} note="Неудачные попытки"/>
+            <Card icon={KeyRound} color="green" label="Успешные входы" value={data.accepted} note="Включая автоматизацию"/>
+            <Card icon={Users} label="IP-адреса" value={fmt(data.sources.length)+(data.truncated?'+':'')} note="Входы и блокировки"/>
+            <Card icon={Server} color="violet" label="Заблокировано" value={data.blocked} note="IP в Fail2ban на момент сбора"/>
+        </div>
+        <div className="pair">
+            <SshChart data={data} title="Отказы по часам" failed/>
+            <SshChart data={data} title="Успешные входы по часам"/>
+        </div>
+        <div className="logins">
+            <div className="range request-tabs">{[['all','Все IP'],['accepted','Успешные входы'],['blocked','Заблокированные']].map(([key,title])=>
+                <button key={key} aria-pressed={filter===key} onClick={()=>{choose(key);move(1)}}>{title}</button>)}</div>
+            {data.truncated&&<small>Таблица ограничена 1 000 адресами. Итоги включают все попытки.</small>}
+            <Table title="Источники SSH" cols={['IP-адрес','Страна','Отказы','Входы','Последняя попытка, МСК','Fail2ban']}
+                rows={sources.slice((current-1)*7,current*7).map(r=>[<bdi>{r.ip}</bdi>,<Country code={r.country}/>,fmt(r.failed),fmt(r.accepted),
+                    r.last?incidentTime(r.last):'—',<SshBan row={r} offline={offline}/>])}
+                empty={filter==='blocked'?(offline?'Нет данных Fail2ban':'Активных блокировок нет'):'Нет попыток за этот период'}/>
+            {pages>1&&<div className="split"><small>Страница {current} из {pages}</small>
+                <div className="range"><button disabled={current===1} onClick={()=>move(current-1)}>Назад</button>
+                <button disabled={current===pages} onClick={()=>move(current+1)}>Далее</button></div></div>}
+            <small>Страна определена по IP · <a href="https://db-ip.com/" target="_blank" rel="noreferrer">DB-IP</a></small>
+        </div>
+    </section>
+}
+
 function App(){
     const [tab,setTab]=useState(currentTab)
-    const [logins,showLogins]=useState(location.hash==='#logins')
+    const [securityTab,showSecurity]=useState(location.hash)
     const [days,period]=useState(7),[data,set]=useState(null),[error,fail]=useState(''),[busy,wait]=useState(false)
     const loading=useRef(false)
     function go(n){setTab(n);location.hash=sections[n];window.scrollTo(0,0)}
@@ -400,7 +469,7 @@ function App(){
         finally{loading.current=false;wait(false)}
     }
     useEffect(()=>{refresh();const id=setInterval(refresh,60000)
-        window.onhashchange=()=>{setTab(currentTab());showLogins(location.hash==='#logins')}
+        window.onhashchange=()=>{setTab(currentTab());showSecurity(location.hash)}
         return ()=>clearInterval(id)},[])
     return <><header><div className="nav"><div className="brand"><span><Activity size={23} strokeWidth={2.6}/></span>TickerPing</div>
         <nav>{tabs.map(([text,Icon],i)=><button key={i} onClick={()=>go(i)} aria-current={tab===i?'page':undefined}><Icon size={17}/>{text}</button>)}</nav>
@@ -412,10 +481,11 @@ function App(){
         </div>{error&&<div role="alert">{error} <button onClick={refresh}>Повторить</button></div>}
         {tab===5?<section>
             <div className="range security-menu">
-                <button aria-pressed={!logins} onClick={()=>go(5)}>Трафик HTTP(S)</button>
-                <button aria-pressed={logins} onClick={()=>{location.hash='logins'}}>Неудачные входы</button>
+                <button aria-pressed={securityTab==='#security'} onClick={()=>go(5)}>Трафик HTTP(S)</button>
+                <button aria-pressed={securityTab==='#logins'} onClick={()=>{location.hash='logins'}}>Неудачные входы</button>
+                <button aria-pressed={securityTab==='#ssh'} onClick={()=>{location.hash='ssh'}}>Безопасность SSH</button>
             </div>
-            {logins?<LoginFailures updated={data?.health.time}/>:<Security updated={data?.health.time}/>}
+            {securityTab==='#ssh'?<SshPanel updated={data?.health.time}/>:securityTab==='#logins'?<LoginFailures updated={data?.health.time}/>:<Security updated={data?.health.time}/>}
         </section>:data&&<Page key={tab} data={data} tab={tab} days={days} go={go}/>}
         <footer><span>TickerPing · Telegram</span>Автообновление раз в минуту</footer></main></>
 }

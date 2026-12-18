@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh SSH statistics
+
+[Timer]
+OnBootSec=45s
+OnUnitInactiveSec=2min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

@@ -52,6 +52,8 @@ class DashboardTest : PostgresTest() {
             val path = "api/login-failures"
             assertEquals(401, get(path, null).statusCode())
             assertEquals(401, get("api/security", null).statusCode())
+            assertEquals(401, get("api/security?ssh=1", null).statusCode())
+            assertEquals(400, get("api/security?ssh=2").statusCode())
             assertEquals(200, get("api/security").statusCode())
             assertEquals(200, get("api/security?errorsPage=2").statusCode())
             assertEquals(400, get("api/security?errorsPage=-1").statusCode())
