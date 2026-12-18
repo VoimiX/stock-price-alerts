@@ -211,7 +211,7 @@ function LoginFailures({updated}){
 
 const sections=['','messages','users','system','gateway','security']
 const currentTab=()=>location.hash==='#logins'?5:Math.max(0,sections.indexOf(location.hash.slice(1)))
-const reasons={auth:'Неудачная авторизация',forbidden:'Доступ запрещён',server:'Ошибка сервера',badRequest:'Некорректный запрос',env:'Файлы .env',vcs:'Файлы репозитория',wordpress:'WordPress',tools:'Служебные панели',system:'Системные файлы',rate:'Превышение лимита'}
+const reasons={http:'Запрос по HTTP',router:'Панели роутеров',auth:'Неудачная авторизация',forbidden:'Доступ запрещён',server:'Ошибка сервера',badRequest:'Некорректный запрос',env:'Файлы .env',vcs:'Файлы репозитория',wordpress:'WordPress',tools:'Служебные панели',system:'Системные файлы',rate:'Превышение лимита'}
 const hourLabel=t=>time(t*1000).slice(0,5)
 
 function Traffic({data}){
@@ -260,7 +260,7 @@ function RequestLog({rows,server}){
     const statuses={401:'Учётные данные отклонены',403:'Доступ запрещён',429:'Превышен лимит запросов',
         502:'Некорректный ответ от сервиса',504:'Сервис не ответил вовремя'}
     const [opened,open]=useState(null)
-    const cols=['Время, МСК','IP-адрес','Страна','Категория','Запрос','HTTP']
+    const cols=['Время, МСК','IP-адрес','Страна','Протокол','Категория','Запрос','Код']
     return <article>
         <h2>{server?'Ошибки сервера · 5xx':'Последние подозрительные запросы'}</h2>
         {!rows.length?<p className="quiet">{server?'Ошибок сервера за период нет':'Подозрительных запросов за период нет'}</p>:
@@ -275,16 +275,17 @@ function RequestLog({rows,server}){
                     ['Обработка',r.durationMs==null?null:fmt(r.durationMs)+' мс'],
                     ['Размер по заголовку',r.bodyBytes==null?null:fmt(r.bodyBytes)+' Б'],
                     ['Тело запроса',body],['Причина',causes[r.reason]||statuses[r.status]||
-                        (r.kind==='env' && r.status===404 ? 'Попытка получить конфиг окружения. Доступ не предоставлен.' : 'Причина не зафиксирована')]]
+                        (r.kind==='env' && r.status===404 ? 'Попытка получить конфиг окружения. Доступ не предоставлен.' :
+                            r.protocol==='HTTP' && r.status===404 ? 'На порту 80 доступна только проверка сертификата.' : 'Причина не зафиксирована')]]
                 return <tbody key={key} onKeyDown={e=>{if(e.key==='Escape')open(null)}}>
                     <tr className="request-row" onClick={()=>open(expanded?null:key)}>
-                        {[incidentTime(r.ts),r.ip,<Country code={r.country}/>,reasons[r.kind],
+                        {[incidentTime(r.ts),r.ip,<Country code={r.country}/>,r.protocol||'HTTPS',reasons[r.kind],
                             <button className="request-path" title={r.request} aria-expanded={expanded}
                                 aria-label={'Подробности запроса '+r.ip+' '+incidentTime(r.ts)}>
                                 <bdi>{r.request||'Подробнее'}</bdi>
                             </button>,r.status].map((v,j)=><td key={j} data-label={cols[j]}>{v}</td>)}
                     </tr>
-                    {expanded&&<tr className="request-info"><td colSpan={6}>
+                    {expanded&&<tr className="request-info"><td colSpan={cols.length}>
                         <dl>{details.map(([title,value])=><div key={title}>
                             <dt>{title}</dt><dd><bdi>{value||'Нет данных'}</bdi></dd>
                         </div>)}</dl>
@@ -330,15 +331,15 @@ function Security({updated}){
             .catch(()=>{if(!controller.signal.aborted)fail(true)})
         return ()=>controller.abort()
     },[updated,page,server])
-    if(error)return <div role="alert">Не удалось загрузить статистику HTTPS. Нажмите «Обновить».</div>
-    if(!data)return <p>Загрузка журнала HTTPS…</p>
-    if(!data.available)return <article>Журнал HTTPS недоступен.</article>
+    if(error)return <div role="alert">Не удалось загрузить статистику трафика. Нажмите «Обновить».</div>
+    if(!data)return <p>Загрузка журнала запросов…</p>
+    if(!data.available)return <article>Журнал запросов недоступен.</article>
     const full=data.asOf-data.since>=86400
     const coverage=full?'Полные 24 часа':data.rotated?'Часть суток доступна в журнале':'Идёт накопление данных'
     return <section className="security">
         <small>{coverage} · {incidentTime(data.since)} — {incidentTime(data.asOf)} МСК</small>
         <div className="cards">
-            <Card icon={Activity} label="HTTPS-запросы" value={data.total} note="Включая загрузки админки"/>
+            <Card icon={Activity} label="HTTP и HTTPS" value={data.total} note="Включая загрузки админки"/>
             <Card icon={Users} color="violet" label="Уникальные IP" value={fmt(data.unique)+(data.limited?'+':'')} note="За доступный период"/>
             <Card icon={ShieldAlert} color="amber" label="Подозрительные" value={data.flagged} note={'Ответов 5xx · '+fmt(data.errors)}/>
             <Card icon={Database} color="green" label="Журнал на диске" value={data.bytes<1024?data.bytes+' Б':data.bytes<1048576?Math.ceil(data.bytes/1024)+' КБ':fmt(+(data.bytes/1048576).toFixed(2))+' МБ'} note={data.files+' из 5 файлов · по 5 МБ'}/>
@@ -398,7 +399,7 @@ function App(){
         </div>{error&&<div role="alert">{error} <button onClick={refresh}>Повторить</button></div>}
         {tab===5?<section>
             <div className="range security-menu">
-                <button aria-pressed={!logins} onClick={()=>go(5)}>Трафик HTTPS</button>
+                <button aria-pressed={!logins} onClick={()=>go(5)}>Трафик HTTP и HTTPS</button>
                 <button aria-pressed={logins} onClick={()=>{location.hash='logins'}}>Неудачные входы</button>
             </div>
             {logins?<LoginFailures updated={data?.health.time}/>:<Security updated={data?.health.time}/>}

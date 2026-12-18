@@ -1,9 +1,3 @@
-server {
-    listen 80 default_server;
-    server_name _;
-    location ^~ /.well-known/acme-challenge/ { root /var/www/tickerping-acme; }
-    location / { return 404; }
-}
 geoip2 /var/lib/tickerping-geo/country.mmdb {
     auto_reload 1h;
     $tp_country country iso_code;
@@ -12,6 +6,7 @@ map $uri $tp_route {
     default other;
     ~*(^|/)\.env([./]|$) env;
     ~*(^|/)\.(git|svn|hg)(/|$) vcs;
+    ~*(^|/)boaform(/|$) router;
     ~*(^|/)(wp-|wordpress|xmlrpc\.php) wordpress;
     ~*(^|/)(phpmyadmin|adminer|phpinfo|actuator|cgi-bin|vendor/phpunit) tools;
     ~*(^|/)(etc/passwd|etc/shadow|proc/self|\.ssh/) system;
@@ -53,7 +48,7 @@ map "$tp_route:$status:$tp_auth" $tp_record {
     default 0;
     ~:401:0$ 0;
     ~:(400|401|403|429|5[0-9][0-9]): 1;
-    ~^(env|vcs|wordpress|tools|system): 1;
+    ~^(env|vcs|wordpress|tools|system|router): 1;
 }
 map $tp_record $tp_detail {
     default "";
@@ -62,6 +57,21 @@ map $tp_record $tp_detail {
 log_format tp_end '$pid $connection $request_id $status';
 log_format tp_security '$msec $remote_addr $tp_country $status $tp_route$tp_detail';
 limit_req_zone $binary_remote_addr zone=tp_admin:1m rate=5r/s;
+# Port 80 stays local to nginx. Never log request bodies or raw query values here.
+map "$status:$uri" $tp_http_record {
+    default 1;
+    ~^2[0-9][0-9]:/\.well-known/acme-challenge/ 0;
+}
+log_format tp_http '$msec $remote_addr $tp_country $status $tp_route v2http $request_time $tp_length - -:$request_id $request_method $tp_path $tp_keys $tp_agent';
+server {
+    listen 80 default_server;
+    server_name _;
+    error_log syslog:server=unix:/run/tickerping-reasons.sock,tag=tp_err,nohostname info;
+    access_log syslog:server=unix:/run/tickerping-reasons.sock,tag=tp_end,nohostname tp_end;
+    access_log /var/log/tickerping-https/access.log tp_http if=$tp_http_record;
+    location ^~ /.well-known/acme-challenge/ { root /var/www/tickerping-acme; }
+    location / { return 404; }
+}
 server {
     listen 443 ssl default_server;
     server_name _;

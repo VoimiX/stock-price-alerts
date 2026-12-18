@@ -8,7 +8,9 @@ import java.time.Instant
 
 private val cache = Caffeine.newBuilder().maximumSize(1).expireAfterWrite(Duration.ofMinutes(1))
     .build<Path, Map<String, Any>>()
-private val probes = setOf("env", "vcs", "wordpress", "tools", "system")
+private val probes = setOf("env", "vcs", "wordpress", "tools", "system", "router")
+private fun List<String>.isHttp() = getOrNull(5) == "v2http"
+private fun List<String>.hasDetails() = isHttp() || getOrNull(5) == "v2"
 private val countryPattern = Regex("[A-Z]{2}")
 private val ipPattern = Regex("[0-9a-fA-F:.]{2,45}")
 
@@ -38,7 +40,7 @@ internal fun httpsActivity(page: Int, serverErrors: Boolean): Map<String, Any> {
 private val safeBody = Regex("page=[0-9]{1,6}|history=(1h|6h|24h|7d|30d)")
 
 private fun requestDetails(fields: List<String>, ts: Long, country: String, status: Int): Map<String, Any> {
-    val extended = fields.getOrNull(5) == "v2"
+    val extended = fields.hasDetails()
     val base = if (extended) 10 else 5
     fun field(index: Int) = fields.getOrNull(index)?.takeUnless { it == "-" }.orEmpty()
     val method = field(base)
@@ -50,9 +52,11 @@ private fun requestDetails(fields: List<String>, ts: Long, country: String, stat
         status == 401 -> "auth"
         status == 403 -> "forbidden"
         fields[4] in probes -> fields[4]
-        else -> "rate"
+        status == 429 -> "rate"
+        else -> "http"
     }
     val result = mutableMapOf<String, Any>(
+        "protocol" to if (fields.isHttp()) "HTTP" else "HTTPS",
         "ts" to ts, "ip" to fields[1], "country" to country, "status" to status, "kind" to category,
         "method" to method, "path" to path, "request" to listOf(method, path).filter { it.isNotBlank() }.joinToString(" "),
         "parameters" to when (keys) {
@@ -137,7 +141,7 @@ internal fun readActivity(directory: Path, now: Long, end: Int = Int.MAX_VALUE):
         }
         for (reader in readers) reader.forEachLine { line ->
             val basic = line.split(' ', limit = 9)
-            val fields = if (basic.getOrNull(5) == "v2") line.split(' ', limit = 14) else basic
+            val fields = if (basic.hasDetails()) line.split(' ', limit = 14) else basic
             if (fields.size < 5) return@forEachLine
             val ts = fields[0].substringBefore('.').toLongOrNull() ?: return@forEachLine
             if (ts > now) return@forEachLine
@@ -155,8 +159,8 @@ internal fun readActivity(directory: Path, now: Long, end: Int = Int.MAX_VALUE):
             if (sources.size < 50000 || ip in sources) sources.getOrPut(ip) { Source(country) }.count++
             else limited = true
             val serverError = status in 500..599
-            val failedLogin = status == 401 && fields.getOrNull(5) == "v2"
-            if (serverError || failedLogin || status == 400 || status == 403 || status == 429 || kind in probes) {
+            val failedLogin = status == 401 && fields.hasDetails()
+            if (fields.isHttp() || serverError || failedLogin || status == 400 || status == 403 || status == 429 || kind in probes) {
                 val index = if (serverError) ++errors else {
                     flagged[bucket]++
                     flagged.sum()

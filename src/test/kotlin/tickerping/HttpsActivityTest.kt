@@ -5,6 +5,28 @@ import kotlin.test.*
 import tickerping.admin.readActivity
 
 class HttpsActivityTest {
+    @Test fun port80SharesHistoryWithHttpsAndSeparatesErrors() {
+        val dir = Files.createTempDirectory("tp-http")
+        try {
+            val prefix = "99999.100 ::1 FI "
+            val detail = "v2http 0.001 - - - GET /demo page,,,,,,, Demo Browser"
+            Files.writeString(dir.resolve("access.log.1"), prefix + "404 router " + detail.replace("/demo", "/boaform/login.asp"))
+            Files.writeString(dir.resolve("access.log"), listOf("404 other", "404 other $detail",
+                "404 env v2 0.001 - - - GET /.env - Browser", "502 other $detail").joinToString("\n") { prefix + it })
+            val data = readActivity(dir, 100000)
+            val rows = (data["recent"] as List<*>).map { it as Map<*, *> }
+            assertEquals(5, data["total"])
+            assertEquals(3, data["flagged"])
+            assertEquals(listOf("env", "http", "router"), rows.map { it["kind"] })
+            assertEquals(listOf("HTTPS", "HTTP", "HTTP"), rows.map { it["protocol"] })
+            assertEquals("Demo Browser", rows[1]["userAgent"])
+            assertEquals(listOf("page"), rows[1]["parameters"])
+            assertEquals("HTTP", ((data["serverRecent"] as List<*>).single() as Map<*, *>)["protocol"])
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
     @Test fun badRequestsIncludeLegacyRowsAndRedactedDetails() {
         val dir = Files.createTempDirectory("tp-bad-request")
         try {
