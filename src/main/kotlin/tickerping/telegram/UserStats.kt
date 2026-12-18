@@ -8,10 +8,17 @@ import tickerping.persistence.change
 import tickerping.persistence.rows
 import tickerping.telegram.command.isPublicCommand
 
-internal fun Connection.recordActivity(message: JsonNode, text: String) {
+private fun Connection.appendActivity(id: Long, updateId: Long, time: Long, action: String) {
+    change("""insert into user_activity(telegram_id,update_id,event_at,action)
+        values (?,nullif(?,-1),to_timestamp(?),?) on conflict(update_id) do nothing""",
+        id, updateId, time, action)
+}
+
+internal fun Connection.recordActivity(message: JsonNode, text: String, updateId: Long) {
     val sender = message.path("from")
     val time = message.path("date").asLong(Instant.now().epochSecond)
-    val command = isPublicCommand(text.takeWhile { !it.isWhitespace() })
+    val name = text.takeWhile { !it.isWhitespace() }
+    val command = isPublicCommand(name)
     change("""insert into bot_users(telegram_id, username, first_name, created_at, last_active_at, commands_count)
         values (?, nullif(?, ''), nullif(?, ''), to_timestamp(?), to_timestamp(?), ?)
         on conflict(telegram_id) do update set
@@ -21,9 +28,15 @@ internal fun Connection.recordActivity(message: JsonNode, text: String) {
             is_blocked=false""",
         sender.path("id").asLong(), sender.path("username").asText(""), sender.path("first_name").asText(""),
         time, time, if (command) 1 else 0)
+    // Only store allowlisted command names, never arguments or arbitrary input.
+    appendActivity(sender.path("id").asLong(), updateId, time, when {
+        command -> name
+        text.startsWith("/") -> "unknown"
+        else -> "message"
+    })
 }
 
-internal fun Connection.recordMembership(event: JsonNode) {
+internal fun Connection.recordMembership(event: JsonNode, updateId: Long = -1, adminId: Long = 0) {
     val chat = event.path("chat")
     if (chat.path("type").asText() != "private") return
     val blocked = when (event.path("new_chat_member").path("status").asText()) {
@@ -31,7 +44,12 @@ internal fun Connection.recordMembership(event: JsonNode) {
         "member" -> false
         else -> return
     }
-    change("update bot_users set is_blocked=? where telegram_id=?", blocked, chat.path("id").asLong())
+    val id = chat.path("id").asLong()
+    if (id <= 0 || id == adminId) return
+    if (change("update bot_users set is_blocked=? where telegram_id=? and is_blocked<>?", blocked, id, blocked) > 0) {
+        appendActivity(id, updateId, event.path("date").asLong(Instant.now().epochSecond),
+            if (blocked) "blocked" else "unblocked")
+    }
 }
 
 internal fun Connection.userStats(now: Instant = Instant.now()): String {

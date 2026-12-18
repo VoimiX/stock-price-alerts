@@ -43,12 +43,15 @@ internal class TopCache(
     private val retryAt = mutableMapOf<TopPeriod, Instant>()
     private var generation = 0L
 
+    private fun sameWindow(period: TopPeriod, at: Instant, now: Instant) =
+        period != TopPeriod.SESSION || mainSession(at) == mainSession(now)
+
     fun get(period: TopPeriod): List<String> {
         val cache = caches.getValue(period)
         var snapshot = cache.getIfPresent(period)
-        if (snapshot == null) {
+        if (snapshot == null || !sameWindow(period, snapshot.at, clock.instant())) {
             request(period)?.await(1, TimeUnit.SECONDS)
-            snapshot = cache.asMap()[period]
+            snapshot = cache.asMap()[period]?.takeIf { sameWindow(period, it.at, clock.instant()) }
                 ?: return listOf("Рейтинг за ${period.label} пока не готов. Повторите ${period.command} чуть позже.")
         }
         if (clock.instant() < snapshot.at.plus(period.ttl)) return snapshot.messages
@@ -64,7 +67,8 @@ internal class TopCache(
         val cache = caches.getValue(period)
         val now = clock.instant()
         if (retryAt[period]?.isAfter(now) == true) return null
-        if (cache.asMap()[period]?.at?.plus(period.ttl)?.isAfter(now) == true) return null
+        val cachedAt = cache.asMap()[period]?.at
+        if (cachedAt != null && sameWindow(period, cachedAt, now) && cachedAt.plus(period.ttl).isAfter(now)) return null
         val version = generation
         val done = CountDownLatch(1)
         pending[period] = done

@@ -220,6 +220,7 @@ def service_name(endpoint):
 
 def packet_stats(folder, now, country):
     ips, ports, countries = Counter(), Counter(), Counter()
+    last_seen = {}
     latest = 0
     count = 0
     # Read newest first and cap distinct sources to bound memory during floods.
@@ -243,12 +244,13 @@ def packet_stats(folder, now, country):
                 ports[proto + '/' + port] += 1
                 if len(ips) < 20000 or ip in ips:
                     ips[ip] += 1
+                    last_seen[ip] = max(last_seen.get(ip, 0), ts)
     codes = {ip: country(ip) for ip in ips}
     unique = Counter(codes.values())
     for ip, n in ips.items():
         countries[codes[ip]] += n
     return dict(logged=count, latest=latest, limited=sum(ips.values()) < count,
-                sources=[dict(ip=ip, country=codes[ip], count=n) for ip, n in ips.most_common(10)],
+                sources=[dict(ip=ip, country=codes[ip], count=n, last=last_seen[ip]) for ip, n in ips.most_common(10)],
                 ports=[[key, n, service_name(key)] for key, n in ports.most_common(10)],
                 countries=[(code, n, unique[code]) for code, n in countries.most_common(10)])
 

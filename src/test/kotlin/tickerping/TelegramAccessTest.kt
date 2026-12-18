@@ -36,7 +36,7 @@ class TelegramAccessTest : PostgresTest() {
         try {
             tickerping.ranking.topCache.invalidate()
             tickerping.ranking.topCache.refreshDue()
-            for (period in TopPeriod.entries) {
+            for (period in TopPeriod.entries - TopPeriod.SESSION) {
                 for (chat in listOf(guest, admin)) {
                     receive(period.command, chat)
                     assertEquals(listOf("top", "top"), transaction {
@@ -67,6 +67,7 @@ class TelegramAccessTest : PostgresTest() {
         val welcome = next(guest)
         assertContains(welcome, "нажми /top ")
         assertContains(welcome, "2% за последние 24 часа")
+        assertContains(welcome, "/top_session")
         assertContains(welcome, "/top_week")
         assertContains(welcome, "/top_month")
         receive("Спасибо")

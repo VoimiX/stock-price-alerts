@@ -13,3 +13,4 @@ src/main/resources/admin/
 .dashboard.env
 *.mmdb
 *.mmdb.gz
+dashboard/__pycache__/

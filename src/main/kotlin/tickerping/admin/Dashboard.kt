@@ -41,6 +41,23 @@ internal fun incidentSummary(path: Path = Path.of("/run/tickerping-report/incide
     }
 }
 
+private fun activityPage(query: String): Map<String, Any>? {
+    val args = Regex("activity=(7|14|30)(?:&before=([1-9][0-9]*))?").matchEntire(query) ?: return null
+    val before = args.groups[2]?.let { it.value.toLongOrNull() ?: return null } ?: Long.MAX_VALUE
+    val from = LocalDate.now(ZoneId.of("Europe/Moscow")).minusDays(args.groupValues[1].toLong() - 1)
+    return transaction {
+        isReadOnly = true
+        val entries = rows("""select id, telegram_id, update_id, event_at, recorded_at, action
+            from user_activity where id < ? and event_at >= (?::date::timestamp at time zone 'Europe/Moscow')
+            order by id desc limit 8""", before, from) {
+            mapOf("id" to it.getString("id"), "user" to it.getString("telegram_id"),
+                "update" to it.getString("update_id"), "action" to it.getString("action"),
+                "event" to it.getTimestamp("event_at").time, "recorded" to it.getTimestamp("recorded_at").time)
+        }
+        mapOf("items" to entries.take(7), "more" to (entries.size > 7))
+    }
+}
+
 internal fun dashboardData(): Map<String, Any?> {
     val health = healthReport()
     val today = LocalDate.now(ZoneId.of("Europe/Moscow"))
@@ -123,7 +140,9 @@ internal fun registerDashboard(server: HttpServer, admin: AdminConfig) {
                             query.takeIf { it.startsWith("before=") }?.substringAfter('=')?.toLongOrNull()
                                 ?.takeIf { it > 0 } ?: return@use status(400)
                         failedLogins(before)
-                    } else if (query?.startsWith("history=") == true)
+                    } else if (query?.startsWith("activity=") == true)
+                        activityPage(query) ?: return@use status(400)
+                    else if (query?.startsWith("history=") == true)
                         tickerping.health.metricHistory(query.substringAfter('=')) ?: return@use status(400)
                     else dashboardData()
                     json.writeValueAsBytes(data)

@@ -17,7 +17,7 @@ import tickerping.telegram.command.dispatch
 import tickerping.telegram.command.menu
 import tickerping.telegram.command.welcome
 
-internal fun java.sql.Connection.handleMessage(message: JsonNode, adminId: Long, watchChanged: () -> Unit = {}) {
+internal fun java.sql.Connection.handleMessage(message: JsonNode, adminId: Long, updateId: Long = -1, watchChanged: () -> Unit = {}) {
     val chat = message.path("chat")
     val id = chat.path("id").asLong()
     if (chat.path("type").asText() != "private" || id <= 0 || message.path("from").path("id").asLong() != id) return
@@ -25,7 +25,7 @@ internal fun java.sql.Connection.handleMessage(message: JsonNode, adminId: Long,
     if (text.isEmpty() || message.path("from").path("is_bot").asBoolean()) return
     val firstText = id != adminId && !text.startsWith("/") &&
         rows("select 1 from bot_users where telegram_id=?", id) { true }.isEmpty()
-    if (id != adminId) recordActivity(message, text)
+    if (id != adminId) recordActivity(message, text, updateId)
     val context = CommandContext(id, adminId, text, watchChanged)
     val replies = dispatch(context).ifEmpty {
         if (firstText) listOf(welcome(isAdmin = false)) else return
@@ -40,12 +40,13 @@ internal fun java.sql.Connection.handleMessage(message: JsonNode, adminId: Long,
 
 internal fun routeUpdate(update: JsonNode, adminId: Long, deadlineMs: Long? = null): Boolean {
     var changed = false
+    val updateId = update.required("update_id").longValue()
     val accepted = processUpdate(update, deadlineMs) {
         changed = false
         when {
             update.has("callback_query") -> handleFeedbackButton(update.path("callback_query"), adminId)
-            update.has("my_chat_member") -> recordMembership(update.path("my_chat_member"))
-            else -> handleMessage(update.path("message"), adminId) { changed = true }
+            update.has("my_chat_member") -> recordMembership(update.path("my_chat_member"), updateId, adminId)
+            else -> handleMessage(update.path("message"), adminId, updateId) { changed = true }
         }
     }
 

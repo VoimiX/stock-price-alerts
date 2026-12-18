@@ -10,15 +10,18 @@ import tickerping.persistence.rows
 
 private const val TOP_LIMIT = 5
 
-internal data class Mover(val symbol: String, val pct: BigDecimal, val id: Int, val ts: Long, val price: Double)
+internal data class Mover(val symbol: String, val pct: BigDecimal, val id: Int, val ts: Long, val price: Double,
+    val base: BigDecimal? = null, val last: BigDecimal? = null)
 
 internal enum class TopPeriod(val command: String, val days: Long, val label: String, val ttl: Duration) {
     DAY("/top", 1, "24 часа", Duration.ofMinutes(2)),
+    SESSION("/top_session", 0, "основную сессию", Duration.ofMinutes(2)),
     WEEK("/top_week", 7, "7 дней", Duration.ofHours(1)),
     MONTH("/top_month", 30, "30 дней", Duration.ofHours(2))
 }
 
 internal fun Connection.topMovers(period: TopPeriod, now: Instant = Instant.now()): List<String> {
+    if (period == TopPeriod.SESSION) return sessionMovers(now)
     val markets = createArrayOf("text", Market.enabled.map { it.name }.toTypedArray())
     val moves = try {
         rows("""with watched as (
@@ -41,6 +44,10 @@ internal fun Connection.topMovers(period: TopPeriod, now: Instant = Instant.now(
     } finally {
         markets.free()
     }
+    return renderMovers(moves, period.label)
+}
+
+internal fun Connection.renderMovers(moves: List<Mover>, label: String): List<String> {
     val groups = listOf("🟩 Топ-$TOP_LIMIT по росту" to 1, "🟥 Топ-$TOP_LIMIT по падению" to -1).map { (title, sign) ->
         title to moves.filter { it.pct.signum() == sign }.take(TOP_LIMIT)
     }.filter { it.second.isNotEmpty() }
@@ -48,12 +55,17 @@ internal fun Connection.topMovers(period: TopPeriod, now: Instant = Instant.now(
         IndicatorInput(it.symbol, it.id, it.ts, it.price)
     })
     return groups.map { (title, leaders) ->
-        leaders.joinToString("\n\n", prefix = "$title за ${period.label}:\n") { (symbol, pct) ->
+        leaders.joinToString("\n\n", prefix = "$title за $label:\n") { move ->
+            val (symbol, pct) = move
             val value = pct.setScale(2, RoundingMode.HALF_UP).toPlainString().replace('.', ',')
             val ticker = symbol.removePrefix(Market.MOEX.symbol(""))
             val line = "$ticker  ${if (pct.signum() > 0) "+" else ""}$value%"
             val details = indicators[symbol]?.description().orEmpty()
-            if (details.isEmpty()) line else "$line\n$details"
+            val prices = if (move.base != null && move.last != null) {
+                fun rub(p: BigDecimal) = p.stripTrailingZeros().toPlainString().replace('.', ',') + " ₽"
+                "\n" + rub(move.base) + " → " + rub(move.last)
+            } else ""
+            line + prices + if (details.isEmpty()) "" else "\n$details"
         }
     }
 }

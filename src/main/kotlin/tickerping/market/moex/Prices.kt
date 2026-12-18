@@ -33,7 +33,7 @@ fun moexQuotes(
 
     val symbol = instrument.substringAfter(':')
     val url = "https://iss.moex.com/iss/engines/stock/markets/shares/boards/TQBR/securities/$symbol/candles.json"
-    val query = "?interval=1&iss.meta=off&candles.columns=begin,close" +
+    val query = "?interval=1&iss.meta=off&candles.columns=begin,close,open" +
         "&from=${queryTime(firstBegin)}&till=${queryTime(lastBegin)}&limit=$MOEX_PAGE_SIZE"
     val result = mutableListOf<Quote>()
     var start = 0
@@ -43,7 +43,8 @@ fun moexQuotes(
             val end = LocalDateTime.parse(row[0].asText().replace(' ', 'T')).atZone(moscow).toEpochSecond() + 60
             val price = row[1].decimalValue()
             if (end > since.epochSecond && end <= until.epochSecond && price.signum() > 0) {
-                result.add(Quote(end, price))
+                val open = row.path(2).decimalValue().takeIf { it.signum() > 0 }
+                result.add(Quote(end, price, open))
             }
         }
         if (rows.size() < MOEX_PAGE_SIZE) break

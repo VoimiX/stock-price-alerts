@@ -26,6 +26,8 @@ create table if not exists prices (
     primary key (stock_id, ts)
 );
 
+alter table prices add column if not exists open_price numeric;
+
 create table if not exists rsi_state (
     stock_id integer primary key references stocks(id) on delete cascade,
     ts bigint not null,
@@ -125,6 +127,16 @@ create table if not exists bot_users (
     commands_count bigint not null default 0,
     is_blocked boolean not null default false
 );
+
+create table if not exists user_activity (
+    id bigint generated always as identity primary key,
+    telegram_id bigint not null references bot_users(telegram_id) on delete cascade,
+    update_id bigint unique,
+    event_at timestamptz not null,
+    recorded_at timestamptz not null default clock_timestamp(),
+    action varchar(40) not null
+);
+create index if not exists user_activity_event_at_idx on user_activity(event_at);
 
 create table if not exists failed_updates (
     update_id bigint primary key,

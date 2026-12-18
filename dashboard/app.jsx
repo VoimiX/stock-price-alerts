@@ -135,7 +135,7 @@ function Page({data,tab,days,go}){
         {types.map(([title,count,color])=><div className="legend" key={title}>
             <i style={{background:color}}/>{title}<b>{fmt(count)}</b>
         </div>)}
-        <small className="notice">Включены /top, /top_week и /top_month</small>
+        <small className="notice">Включены /top, /top_session, /top_week и /top_month</small>
     </article>
     const errors=data.errors.filter(e=>e.date>=rows[0].date).sort((a,b)=>b.date.localeCompare(a.date))
     if(tab===4)return <Gateway summary={data.incidents} now={Date.parse(h.time)/1000}/>
@@ -155,7 +155,8 @@ function Page({data,tab,days,go}){
             <Card icon={UserPlus} color="violet" label="Новые" value={sum('users')} note={label}/>
             <Card icon={Activity} color="green" label="Активные" value={u.active} note="За последние 24 часа"/>
             <Card icon={Inbox} color="amber" label="Заблокировали" value={u.blocked} note="Сейчас"/>
-        </div><Chart rows={rows} metric="users"/></>
+        </div><Chart rows={rows} metric="users"/>
+        <UserActivity key={days} days={days} updated={h.time}/></>
     return <>
         <div className="cards">
             <Card icon={Send} label="Отправлено" value={sent} note={label+' · Telegram'}/>
@@ -175,6 +176,41 @@ function Country({code}){
     if(!code||!/^[A-Z]{2}$/.test(code)||!countries.of(code))return 'Не определена'
     return <span className="country"><img alt="" width="24" height="18" src={'/admin/flags/'+code.toLowerCase()+'.svg'}
         onError={e=>e.currentTarget.hidden=true}/>{countries.of(code)}</span>
+}
+
+const activityLabels={
+    message:'Сообщение',unknown:'Неизвестная команда',
+    blocked:'Блокировка бота',unblocked:'Разблокировка бота'
+}
+function UserActivity({days,updated}){
+    const [pages,setPages]=useState([]),[result,setResult]=useState(null),[error,setError]=useState(false)
+    const before=pages.at(-1)
+    useEffect(()=>{
+        const controller=new AbortController()
+        setError(false)
+        fetch('/admin/api/stats?activity='+days+(before?'&before='+before:''),{
+            cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)])
+        }).then(r=>{if(!r.ok)throw Error();return r.json()})
+            .then(data=>{if(!controller.signal.aborted)setResult(data)})
+            .catch(()=>{if(!controller.signal.aborted)setError(true)})
+        return ()=>controller.abort()
+    },[days,before,updated])
+    function move(next){setResult(null);setPages(next)}
+    return <section className="logins user-activity">
+        {error?<div role="alert">Не удалось загрузить историю. Нажмите «Обновить».</div>:!result?<p>Загрузка истории…</p>:
+            <Table title="История активности пользователей" cols={['Событие, МСК','Telegram ID','Действие','Запись в БД, МСК','ID обновления']}
+                rows={result.items.map(r=>[incidentTime(r.event/1000),r.user,activityLabels[r.action]??r.action,
+                    incidentTime(r.recorded/1000)+'.'+String(r.recorded%1000).padStart(3,'0'),r.update??'—'])}
+                empty="За выбранный период событий нет"/>}
+        <div className="split">
+            <small>Без администратора · Тексты и аргументы команд скрыты</small>
+            {(pages.length>0||result?.more)&&<div className="range">
+                <button disabled={!pages.length} onClick={()=>move(pages.slice(0,-1))}>Назад</button>
+                <span>{pages.length+1}</span>
+                <button disabled={error||!result?.more} onClick={()=>move([...pages,result.items.at(-1).id])}>Далее</button>
+            </div>}
+        </div>
+    </section>
 }
 
 function LoginFailures({updated}){
@@ -442,8 +478,8 @@ function Firewall({report,error}){
                             100*n/logged<0.01?'<0,01%':fmt(+(100*n/logged).toFixed(2))+'%'
                         ])}/>
                 </div>
-                <Table title="Топ-10 IP по отброшенным пакетам" cols={['IP-адрес','Страна','Отброшено']}
-                    rows={sources.map(r=>[<bdi>{r.ip}</bdi>,<Country code={r.country}/>,fmt(r.count)])}/>
+                <Table title="Топ-10 IP по отброшенным пакетам" cols={['IP-адрес','Страна','Отброшено','Последний пакет, МСК']}
+                    rows={sources.map(r=>[<bdi>{r.ip}</bdi>,<Country code={r.country}/>,fmt(r.count),r.last?incidentTime(r.last):'—'])}/>
                 <small>Последняя запись · {incidentTime(data.latest)} МСК · Геолокация <a href="https://db-ip.com/" target="_blank" rel="noreferrer">DB-IP</a></small>
             </>}
         </div>

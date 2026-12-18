@@ -23,6 +23,7 @@ internal fun startPriceCleanup() {
     loop("price-cleanup", Duration.ofDays(1).toMillis(), timeoutSeconds = Duration.ofHours(25).seconds,
         retryDelay = Duration.ofMinutes(5).toMillis()) {
         transaction { change("delete from admin_login_failures where attempted_at < now() - interval '30 days'") }
+        transaction { change("delete from user_activity where event_at < now() - interval '30 days'") }
         cleanupPrices(Instant.now(), days)
         transaction { change("delete from gateway_receipts where processed_at < now() - interval '2 days'") }
     }

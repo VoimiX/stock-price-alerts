@@ -32,6 +32,16 @@ class FirewallTest(unittest.TestCase):
             self.assertEqual([('FR', 2, 1)], data['countries'])
             self.assertEqual(['TCP/21', 2], data['ports'][0][:2])
             self.assertEqual(2, data['logged'])
+            self.assertEqual(86402, data['sources'][0]['last'])
+
+    def test_last_packet_per_ip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / 'drops.log').write_text('99 192.0.2.1 TCP 21\n98 192.0.2.1 UDP 53\n'
+                                         '97 2001:db8::1 TCP 90\n101 192.0.2.1 TCP 21\n')
+            data = packet_stats(d, 100, lambda _: 'FR')
+            self.assertEqual({'192.0.2.1': 99, '2001:db8::1': 97},
+                             {r['ip']: r['last'] for r in data['sources']})
 
     @patch('ssh_report.subprocess.check_output', return_value=b'{"nftables":[]}')
     @patch('ssh_report.subnet_rules')

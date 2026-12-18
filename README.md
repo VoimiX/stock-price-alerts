@@ -2,7 +2,7 @@
 
 TickerPing is a personal Telegram bot that tracks stock prices and sends alerts when prices move beyond your thresholds. It runs on Kotlin/JVM and PostgreSQL. It uses one-minute closing prices from the Moscow Exchange (MOEX, TQBR board) and delayed Alpaca SIP data for US stocks on Nasdaq and NYSE.
 
-Anyone can use `/start`, `/help`, `/list`, `/status`, `/top`, `/top_week` and `/top_month` in a private chat. The watchlist and thresholds are public. Set `TELEGRAM_CHAT_ID` to the positive ID of your private admin chat. Only this account can use `/user_stats`, `/inbox`, `/reply`, `/watch`, `/remove`, `/health` and `/errors` and receive operational notices. The administrator and every registered private user who has not blocked the bot receive all new price alerts. Each recipient has an independent delivery record. Send /start to see the welcome message and ranking shortcuts. Group messages are ignored. The bot replies in Russian.
+Anyone can use `/start`, `/help`, `/list`, `/status`, `/top`, `/top_session`, `/top_week` and `/top_month` in a private chat. The watchlist and thresholds are public. Set `TELEGRAM_CHAT_ID` to the positive ID of your private admin chat. Only this account can use `/user_stats`, `/inbox`, `/reply`, `/watch`, `/remove`, `/health` and `/errors` and receive operational notices. The administrator and every registered private user who has not blocked the bot receive all new price alerts. Each recipient has an independent delivery record. Send /start to see the welcome message and ranking shortcuts. Group messages are ignored. The bot replies in Russian.
 
 ## Quick start
 
@@ -35,6 +35,10 @@ MOEX is enabled by default. To enable both markets, set `ENABLED_MARKETS=MOEX,US
 TickerPing uses the `tp` schema. On upgrade, stop older instances before starting this version. The startup transaction moves existing TickerPing tables from `public` to `tp` with their indexes and owned sequences. The database role needs permission to create the schema and must own the tables. For manual queries use `tp.prices` or set the search path to `tp`.
 
 ## Admin dashboard
+
+### User activity
+
+The authenticated Audience tab reads /admin/api/stats?activity=7 (7, 14 or 30 Moscow calendar days, optional &before=ID, seven events per page). The tp.user_activity table records private non-admin text activity and block status changes for known users in the update transaction. Only allowlisted public command names or event categories are stored here. Telegram time, database write time and update ID distinguish events from the same second. The daily cleanup removes events older than 30 days. No historical events are inferred from profile counters.
 
 ### SSH security
 
@@ -72,7 +76,7 @@ The separate React client lives in `dashboard/`. Build it with `npm ci --prefix 
 
 Keep the application port private. Use a TLS reverse proxy for remote access. The [example nginx configuration](dashboard/nginx.conf.example) assumes an existing certificate and exposes only dashboard routes and ACME challenges. Configure automatic renewal and reload nginx after renewal. The browser refreshes the snapshot every minute.
 
-Charts use Moscow calendar days including today. New users come from bot_users and exclude the administrator. Active users are measured over the previous 24 hours. Successful Telegram API sends are counted by the JVM dispatcher when removing a message from the queue. Replies to /top, /top_week and /top_month share the top category, including cache hits and empty rankings. Older replies remain under other messages. Failed attempts include retries. The daily aggregates contain no message text or chat IDs. Direct Python gateway responses are excluded. Earlier deliveries cannot be reconstructed, so the timeline starts at the first recorded attempt. Queue, market and resource metrics describe current state.
+Charts use Moscow calendar days including today. New users come from bot_users and exclude the administrator. Active users are measured over the previous 24 hours. Successful Telegram API sends are counted by the JVM dispatcher when removing a message from the queue. Replies to /top, /top_session, /top_week and /top_month share the top category, including cache hits and empty rankings. Older replies remain under other messages. Failed attempts include retries. The daily aggregates contain no message text or chat IDs. Direct Python gateway responses are excluded. Earlier deliveries cannot be reconstructed, so the timeline starts at the first recorded attempt. Queue, market and resource metrics describe current state.
 
 ### Gateway incident summary
 
@@ -141,11 +145,14 @@ Tap **Ответить** below a new notification, then send your response as th
 
 ### Top movers
 
-Each ranking sends up to five gainers and five losers in separate messages, gainers first. Empty groups are skipped. If neither group qualifies, the bot sends one notice. Only moves of at least 1% in either direction qualify. TickerPing compares the last available price at or before the start of the period with the latest price in the period. A stock needs both prices to qualify.
+Each ranking sends up to five gainers and five losers in separate messages, gainers first. Empty groups are skipped. If neither group qualifies, the bot sends one notice. Only moves of at least 1% in either direction qualify. For rolling periods, TickerPing compares the last available price at or before the start of the period with the latest price in the period. A stock needs both prices to qualify.
+
+The MOEX /top_session ranking compares the first available main-session candle open with the latest completed minute close (09:00–19:00 Moscow time). For legacy rows the first available close is used with a notice. Outside the main session both messages show ⚠️ and the last session date. Update MainSession.kt for calendar exceptions after 2027.
 
 | Command | Lookback | Cache lifetime |
 | --- | --- | --- |
 | `/top` | 24 hours | 2 minutes |
+| `/top_session` | MOEX main session | 2 minutes |
 | `/top_week` | 7 days | 1 hour |
 | `/top_month` | 30 days | 2 hours |
 
@@ -153,7 +160,7 @@ Each ranking sends up to five gainers and five losers in separate messages, gain
 
 MOEX rankings include daily Wilder RSI(14) and EMA(20) in rubles, plus the percentage by which the latest price is above or below the EMA. They use the last available minute close of each Moscow calendar day, including the latest partial day, with up to 45 prior calendar days of local history. Missing days are skipped. These values can differ from official session closes or indicators with a longer warm-up. RSI requires 15 prices and is omitted for a flat series. EMA starts with the mean of the first 20 daily prices and gives each subsequent price a weight of 2/21. Changing the ranking period changes the price comparison only.
 
-A single background worker warms all three Caffeine caches at startup and checks for due refreshes every five seconds. On a cold miss, Telegram requests the same background calculation and waits up to one second. Concurrent requests share the calculation. During a slow or failed refresh, each message includes the previous calculation time in Moscow. Failed refreshes retry after 30 seconds. A committed rule change clears all three rankings. Until the first successful calculation, the bot asks the user to retry. The `topCache` section of the health report shows hits and misses per command since startup.
+A single background worker warms all four Caffeine caches at startup and checks for due refreshes every five seconds. On a cold miss, Telegram requests the same background calculation and waits up to one second. Concurrent requests share the calculation. During a slow or failed refresh, each message includes the previous calculation time in Moscow. Failed refreshes retry after 30 seconds. A committed rule change clears all four rankings. Until the first successful calculation, the bot asks the user to retry. The `topCache` section of the health report shows hits and misses per command since startup.
 
 ## Watchlists
 

@@ -42,7 +42,7 @@ class RankingTest : PostgresTest() {
         ingest(quote(0, "100"), quote(23 * 1440, "100"), quote(29 * 1440, "100"), quote(30 * 1440, "101"))
         ingest(quote(0, "100"), quote(30 * 1440, "99.01"), ticker = "MOEX:PHOR")
         ingest(quote(30 * 1440 - 5, "100"), quote(30 * 1440, "120"), ticker = "MOEX:GAZP")
-        for (period in TopPeriod.entries) {
+        for (period in TopPeriod.entries - TopPeriod.SESSION) {
             assertEquals("🟩 Топ-5 по росту за ${period.label}:\nSBER  +1,00%",
                 transaction { topMovers(period, now) }.single())
         }

@@ -22,6 +22,18 @@ class TopCacheTest {
     private val direct = Executor { it.run() }
 
     @Test
+    fun sessionChangesImmediatelyAtOpenAndClose() {
+        val cache = TopCache(direct, clock) { _, at -> listOf(at.toString()) }
+        for (time in listOf("06:00", "16:00")) {
+            val boundary = Instant.parse("2026-12-18T" + time + ":00Z")
+            now = boundary.minusSeconds(1)
+            cache.refreshDue()
+            now = boundary
+            assertEquals(listOf(now.toString()), cache.get(TopPeriod.SESSION))
+        }
+    }
+
+    @Test
     fun coldLoadAndBackgroundRefreshKeepUserStatsSeparate() {
         val cache = TopCache(direct, clock) { _, _ -> emptyList() }
         assertContains(cache.get(TopPeriod.WEEK).single(), "нет данных")
@@ -46,11 +58,11 @@ class TopCacheTest {
             cache.refreshDue()
             assertEquals(periods.toSet(), updated)
         }
-        checkAt(0, TopPeriod.DAY, TopPeriod.WEEK, TopPeriod.MONTH)
+        checkAt(0, TopPeriod.DAY, TopPeriod.SESSION, TopPeriod.WEEK, TopPeriod.MONTH)
         checkAt(119)
-        checkAt(120, TopPeriod.DAY)
-        checkAt(3600, TopPeriod.DAY, TopPeriod.WEEK)
-        checkAt(7200, TopPeriod.DAY, TopPeriod.WEEK, TopPeriod.MONTH)
+        checkAt(120, TopPeriod.DAY, TopPeriod.SESSION)
+        checkAt(3600, TopPeriod.DAY, TopPeriod.SESSION, TopPeriod.WEEK)
+        checkAt(7200, TopPeriod.DAY, TopPeriod.SESSION, TopPeriod.WEEK, TopPeriod.MONTH)
     }
 
     @Test

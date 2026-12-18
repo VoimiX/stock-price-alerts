@@ -91,11 +91,12 @@ internal fun Connection.latestPrices(market: Market) = rows("""
 
 internal fun Connection.save(stockId: Int, quotes: List<Quote>) {
     if (quotes.isEmpty()) return
-    prepareStatement("insert into prices(stock_id, ts, price) values (?,?,?) on conflict do nothing").use { insert ->
+    prepareStatement("insert into prices(stock_id, ts, price, open_price) values (?,?,?,?) on conflict do nothing").use { insert ->
         for (quote in quotes) {
             insert.setInt(1, stockId)
             insert.setLong(2, quote.end)
             insert.setBigDecimal(3, quote.price)
+            insert.setBigDecimal(4, quote.open)
             insert.addBatch()
         }
         insert.executeBatch()

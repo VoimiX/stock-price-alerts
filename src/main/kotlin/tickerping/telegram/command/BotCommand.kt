@@ -42,6 +42,7 @@ ${marketIntro()}
 
 📈 Пока ждёшь первый сигнал, нажми /top и посмотри топ-5 по росту и падению за последние 24 часа.
 
+/top_session — за основную сессию Мосбиржи
 /top_week — за 7 дней
 /top_month — за 30 дней
 
@@ -128,6 +129,8 @@ internal fun menu(admin: Boolean) = commands.values.filter { it.allowed(admin) &
 private fun helpText(admin: Boolean): String = buildString {
     appendLine("TickerPing · Мониторинг акций")
     append(menu(admin).joinToString("\n") { "${it.name} — ${it.description}" })
+    append("\n\n/top_session показывает изменение цены с открытия основной сессии Мосбиржи (09:00–19:00 МСК). В рейтинг попадают акции с изменением от 1%.")
+    append("\n⚠️ Вне основной сессии бот показывает итоги последней завершённой сессии.")
     if (admin) append("\n\n/watch US:NVDA — ±$defaultDailyThreshold% за 24 часа\n/watch MOEX:SBER 7d 5\n/remove US:NVDA 24h")
 }
 
