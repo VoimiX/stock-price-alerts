@@ -5,6 +5,21 @@ import kotlin.test.*
 import tickerping.admin.readActivity
 
 class HttpsActivityTest {
+    @Test fun countOnlyAdminChallengesAcrossRotationAndPages() {
+        val dir = Files.createTempDirectory("tp-challenges")
+        try {
+            val challenge = "::1 FI 401 admin"
+            Files.writeString(dir.resolve("access.log.1"), "13600 $challenge\n13601 $challenge")
+            val file = dir.resolve("access.log")
+            Files.writeString(file, "99997 ::1 FI 401 other\n99998 $challenge v2 0.001 - - - GET /admin - Browser\n100000 $challenge\n100001 $challenge")
+            assertEquals(2, readActivity(dir, 100000)["authChallenges"])
+            assertEquals(2, readActivity(dir, 100000, 1)["authChallenges"])
+            assertEquals(0, readActivity(dir, 200000)["authChallenges"])
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
     @Test fun port80SharesHistoryWithHttpsAndSeparatesErrors() {
         val dir = Files.createTempDirectory("tp-http")
         try {
@@ -61,6 +76,7 @@ class HttpsActivityTest {
             val data = readActivity(dir, 100000)
             val rows = (data["recent"] as List<*>).map { it as Map<*, *> }
             assertEquals(listOf("badRequest", "forbidden", "auth"), rows.map { it["kind"] })
+            assertEquals(1, data["authChallenges"])
             assertEquals(23L, rows.first()["durationMs"])
             assertEquals(6L, rows.first()["bodyBytes"])
             assertEquals("page=2", rows.first()["body"])

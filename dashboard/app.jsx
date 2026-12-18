@@ -1,6 +1,6 @@
 import {useState,useEffect,useRef} from 'react'
 import {createRoot} from 'react-dom/client'
-import {ShieldAlert,Activity,LayoutGrid,Send,Users,Server,RefreshCw,CalendarDays,Bell,TriangleAlert,Inbox,UserPlus,MessageSquare,ArrowUpRight,ChartNoAxesCombined,CheckCircle2,Database,Cpu,MemoryStick,Clock3} from 'lucide-react'
+import {KeyRound,ShieldAlert,Activity,LayoutGrid,Send,Users,Server,RefreshCw,CalendarDays,Bell,TriangleAlert,Inbox,UserPlus,MessageSquare,ArrowUpRight,ChartNoAxesCombined,CheckCircle2,Database,Cpu,MemoryStick,Clock3} from 'lucide-react'
 import History from './History'
 import './app.css'
 
@@ -237,6 +237,12 @@ function Traffic({data}){
     </article>
 }
 
+// Only match exact method/path pairs. Links come from reviewed rules, never from request data.
+const vulnerabilityRules=[
+    {method:'POST',path:'/goform/set_prohibiting',id:'CVE-2025-29635',device:'D-Link DIR-823X',
+        url:'https://www.akamai.com/blog/security-research/cve-2025-29635-mirai-campaign-targets-d-link-devices'}
+]
+
 function RequestLog({rows,server}){
     const causes={
         plain_http:'На HTTPS-порт пришёл обычный HTTP-запрос',
@@ -268,6 +274,7 @@ function RequestLog({rows,server}){
             <thead><tr>{cols.map(c=><th key={c}>{c}</th>)}</tr></thead>
             {rows.map((r,i)=>{
                 const key=JSON.stringify([i,r])
+                const rule=vulnerabilityRules.find(v=>v.method===r.method && v.path===r.path)
                 const expanded=key===opened
                 const params=r.parametersKnown?r.parameters.map(k=>k+'=•••').join(' & ')||'Нет':'Нет данных'
                 const body=r.body==='hidden'?'Содержимое скрыто':r.body==='binary'?'Двоичные данные пропущены':r.body||(r.bodyBytes===0?'Пустое':'Недоступно')
@@ -277,9 +284,14 @@ function RequestLog({rows,server}){
                     ['Тело запроса',body],['Причина',causes[r.reason]||statuses[r.status]||
                         (r.kind==='env' && r.status===404 ? 'Попытка получить конфиг окружения. Доступ не предоставлен.' :
                             r.protocol==='HTTP' && r.status===404 ? 'На порту 80 доступна только проверка сертификата.' : 'Причина не зафиксирована')]]
+                if(rule) details.push(
+                    ['Уязвимость',<a href={rule.url} target="_blank" rel="noopener noreferrer">{rule.id}</a>],
+                    ['Устройство',rule.device],
+                    ['Совпадение','Совпали метод и путь запроса. Эксплуатация не подтверждена.']
+                )
                 return <tbody key={key} onKeyDown={e=>{if(e.key==='Escape')open(null)}}>
                     <tr className="request-row" onClick={()=>open(expanded?null:key)}>
-                        {[incidentTime(r.ts),r.ip,<Country code={r.country}/>,r.protocol||'HTTPS',reasons[r.kind],
+                        {[incidentTime(r.ts),r.ip,<Country code={r.country}/>,r.protocol||'HTTPS',rule?'Попытка эксплуатации уязвимости':reasons[r.kind],
                             <button className="request-path" title={r.request} aria-expanded={expanded}
                                 aria-label={'Подробности запроса '+r.ip+' '+incidentTime(r.ts)}>
                                 <bdi>{r.request||'Подробнее'}</bdi>
@@ -341,6 +353,7 @@ function Security({updated}){
         <div className="cards">
             <Card icon={Activity} label="HTTP и HTTPS" value={data.total} note="Включая загрузки админки"/>
             <Card icon={Users} color="violet" label="Уникальные IP" value={fmt(data.unique)+(data.limited?'+':'')} note="За доступный период"/>
+            <Card icon={KeyRound} label="Без авторизации" value={fmt(data.authChallenges)} note="401 до ввода логина и пароля"/>
             <Card icon={ShieldAlert} color="amber" label="Подозрительные" value={data.flagged} note={'Ответов 5xx · '+fmt(data.errors)}/>
             <Card icon={Database} color="green" label="Журнал на диске" value={data.bytes<1024?data.bytes+' Б':data.bytes<1048576?Math.ceil(data.bytes/1024)+' КБ':fmt(+(data.bytes/1048576).toFixed(2))+' МБ'} note={data.files+' из 5 файлов · по 5 МБ'}/>
         </div>
@@ -399,7 +412,7 @@ function App(){
         </div>{error&&<div role="alert">{error} <button onClick={refresh}>Повторить</button></div>}
         {tab===5?<section>
             <div className="range security-menu">
-                <button aria-pressed={!logins} onClick={()=>go(5)}>Трафик HTTP и HTTPS</button>
+                <button aria-pressed={!logins} onClick={()=>go(5)}>Трафик HTTP(S)</button>
                 <button aria-pressed={logins} onClick={()=>{location.hash='logins'}}>Неудачные входы</button>
             </div>
             {logins?<LoginFailures updated={data?.health.time}/>:<Security updated={data?.health.time}/>}

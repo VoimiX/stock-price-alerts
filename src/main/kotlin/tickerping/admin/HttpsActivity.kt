@@ -130,6 +130,7 @@ internal fun readActivity(directory: Path, now: Long, end: Int = Int.MAX_VALUE):
     var bytes = 0L
     var first = now
     var errors = 0
+    var authChallenges = 0
     var limited = false
     val files = (4 downTo 1).map { directory.resolve("access.log.$it") }.filter { Files.exists(it) } + listOf(active)
     // Open all files before scanning, so a rename during the scan does not shift the archives.
@@ -159,6 +160,8 @@ internal fun readActivity(directory: Path, now: Long, end: Int = Int.MAX_VALUE):
             if (sources.size < 50000 || ip in sources) sources.getOrPut(ip) { Source(country) }.count++
             else limited = true
             val serverError = status in 500..599
+            // nginx emits only five fields for an admin 401 without Authorization.
+            if (status == 401 && kind == "admin" && fields.size == 5) authChallenges++
             val failedLogin = status == 401 && fields.hasDetails()
             if (fields.isHttp() || serverError || failedLogin || status == 400 || status == 403 || status == 429 || kind in probes) {
                 val index = if (serverError) ++errors else {
@@ -181,6 +184,7 @@ internal fun readActivity(directory: Path, now: Long, end: Int = Int.MAX_VALUE):
         "page" to 1, "pages" to maxOf(1, (flagged.sum() + PAGE_SIZE - 1) / PAGE_SIZE),
         "bytes" to bytes, "files" to files.size, "total" to hourly.sum(), "flagged" to flagged.sum(),
         "serverRecent" to withReasons(reasons, serverRecent.reversed()),
+        "authChallenges" to authChallenges,
         "unique" to sources.size, "limited" to limited, "errors" to errors, "recent" to withReasons(reasons, recent.reversed()),
         "hours" to hourly.indices.map { mapOf("ts" to start + it * 3600, "total" to hourly[it], "flagged" to flagged[it]) },
         "ips" to sources.entries.sortedByDescending { it.value.count }.take(10).map {

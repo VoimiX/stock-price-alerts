@@ -6,6 +6,7 @@ map $uri $tp_route {
     default other;
     ~*(^|/)\.env([./]|$) env;
     ~*(^|/)\.(git|svn|hg)(/|$) vcs;
+    /goform/set_prohibiting router;
     ~*(^|/)boaform(/|$) router;
     ~*(^|/)(wp-|wordpress|xmlrpc\.php) wordpress;
     ~*(^|/)(phpmyadmin|adminer|phpinfo|actuator|cgi-bin|vendor/phpunit) tools;
