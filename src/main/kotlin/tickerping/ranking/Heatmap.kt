@@ -14,10 +14,12 @@ internal data class MapTile(val ticker: String, val turnover: Double, val percen
 internal data class MarketMap(val session: MainSession, val asOf: Long, val tiles: List<MapTile>, val watched: Int) {
     val date: String = session.day.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
     val time: String = Instant.ofEpochSecond(asOf).atZone(ZoneId.of("Europe/Moscow")).toLocalTime().toString()
+    val coverage: String? get() = if (tiles.size < watched) "${tiles.size} из $watched акций" else null
     val caption: String get() = buildString {
         if (!session.active) append("⚠️ Показана последняя завершённая сессия.\n")
         append("Мосбиржа · $date · котировки до $time МСК\n")
-        append("На карте ${tiles.size} из $watched акций. Площадь — оборот в ₽, цвет — изменение цены с открытия.")
+        coverage?.let { append("На карте $it. ") }
+        append("Площадь — оборот в ₽, цвет — изменение цены с открытия.")
         if (tiles.size < watched) append("\nБумаги без оборота или полных данных пропущены.")
     }
 }

@@ -103,7 +103,7 @@ internal fun renderMap(map: MarketMap): ByteArray {
             text("Оборот на карте", 1212, 124, 28, muted)
             drawTiles(map.tiles, 30, 158, 1440, 1210)
             text("Площадь — оборот в ₽", 36, 1439, 29, white, true)
-            text("TickerPing   /   ${map.tiles.size} из ${map.watched} акций", 36, 1477, 25, muted)
+            text(map.coverage?.let { "TickerPing   /   $it" } ?: "TickerPing", 36, 1477, 25, muted)
             for (i in -3..3) {
                 val left = 606 + (i + 3) * 124
                 color = tileColor(i.toDouble())

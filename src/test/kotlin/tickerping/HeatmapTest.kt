@@ -42,6 +42,13 @@ class HeatmapTest : PostgresTest() {
             assertEquals(listOf(MapTile("SBER", 4000.0, .5), MapTile("GAZP", 1500.0, -3.0)), map.tiles)
             assertContains(map.caption, "⚠️")
             assertContains(map.caption, "18.12.2026")
+            assertNull(map.coverage)
+            assertFalse("На карте" in map.caption)
+            assertContains(map.caption, "Площадь — оборот")
+            val partial = map.copy(watched = 3)
+            assertEquals("2 из 3 акций", partial.coverage)
+            assertContains(partial.caption, "На карте 2 из 3 акций.")
+            assertContains(partial.caption, "пропущены")
             assertEquals("19:00", map.time)
             assertNotNull(enqueueMap(42, weekend, MapSnapshot(live, byteArrayOf(1))))
         }
