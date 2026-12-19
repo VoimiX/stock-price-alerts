@@ -27,6 +27,7 @@ create table if not exists prices (
 );
 
 alter table prices add column if not exists open_price numeric;
+alter table prices add column if not exists turnover numeric;
 
 create table if not exists rsi_state (
     stock_id integer primary key references stocks(id) on delete cascade,
@@ -56,6 +57,7 @@ create table if not exists messages (
 );
 
 alter table messages add column if not exists chat_id bigint;
+alter table messages add column if not exists photo bytea;
 alter table messages add column if not exists reply_markup jsonb;
 alter table messages add column if not exists reply_type text not null default 'other'
     check (reply_type in ('other', 'top'));

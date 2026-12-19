@@ -30,7 +30,8 @@ internal data class OutgoingMessage(
     val ticker: String?,
     val company: String?,
     val chatId: String?,
-    val replyMarkup: com.fasterxml.jackson.databind.JsonNode? = null
+    val replyMarkup: com.fasterxml.jackson.databind.JsonNode? = null,
+    val photo: ByteArray? = null
 ) {
     fun telegramPayload(adminChat: String): Map<String, Any> {
         val chat = chatId ?: adminChat

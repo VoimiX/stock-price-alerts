@@ -34,7 +34,27 @@ fun request(url: String, headers: Map<String, String> = emptyMap(), body: Any? =
     headers.forEach { (name, value) -> builder.header(name, value) }
     if (body != null) builder.header("Content-Type", "application/json")
         .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)))
-    val response = http.send(builder.build(), HttpResponse.BodyHandlers.ofString())
+    return execute(http, builder.build())
+}
+
+internal fun sendPhoto(url: String, chat: String, caption: String, photo: ByteArray): JsonNode {
+    val boundary = "tp-" + java.util.UUID.randomUUID()
+    val prefix = buildString {
+        for ((key, value) in listOf("chat_id" to chat, "caption" to caption)) {
+            append("--$boundary\r\nContent-Disposition: form-data; name=\"$key\"\r\n\r\n$value\r\n")
+        }
+        append("--$boundary\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"map.png\"\r\n")
+        append("Content-Type: image/png\r\n\r\n")
+    }
+    val request = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(40))
+        .header("Content-Type", "multipart/form-data; boundary=$boundary")
+        .POST(HttpRequest.BodyPublishers.ofByteArrays(listOf(
+            prefix.toByteArray(), photo, "\r\n--$boundary--\r\n".toByteArray()))).build()
+    return execute(client, request)
+}
+
+private fun execute(http: HttpClient, request: HttpRequest): JsonNode {
+    val response = http.send(request, HttpResponse.BodyHandlers.ofString())
     if (response.statusCode() !in 200..299) {
         val error = runCatching { json.readTree(response.body()) }.getOrNull()
         throw ApiFailure.from(error, response.statusCode())

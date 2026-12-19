@@ -91,7 +91,9 @@ internal fun startTelegram(config: TelegramConfig) {
     }
     loop("delivery", 500) {
         deliverNext { message ->
-            val response = request(api + "sendMessage", body = message.telegramPayload(chat))
+            val response = if (message.photo != null)
+                tickerping.http.sendPhoto(api + "sendPhoto", message.chatId ?: chat, message.body, message.photo)
+            else request(api + "sendMessage", body = message.telegramPayload(chat))
             if (!response.path("ok").asBoolean()) throw ApiFailure.from(response, 502)
         }
     }

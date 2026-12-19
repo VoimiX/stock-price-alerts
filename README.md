@@ -2,7 +2,7 @@
 
 TickerPing is a personal Telegram bot that tracks stock prices and sends alerts when prices move beyond your thresholds. It runs on Kotlin/JVM and PostgreSQL. It uses one-minute closing prices from the Moscow Exchange (MOEX, TQBR board) and delayed Alpaca SIP data for US stocks on Nasdaq and NYSE.
 
-Anyone can use `/start`, `/help`, `/list`, `/status`, `/top`, `/top_session`, `/top_week` and `/top_month` in a private chat. The watchlist and thresholds are public. Set `TELEGRAM_CHAT_ID` to the positive ID of your private admin chat. Only this account can use `/user_stats`, `/inbox`, `/reply`, `/watch`, `/remove`, `/health` and `/errors` and receive operational notices. The administrator and every registered private user who has not blocked the bot receive all new price alerts. Each recipient has an independent delivery record. Send /start to see the welcome message and ranking shortcuts. Group messages are ignored. The bot replies in Russian.
+Anyone can use `/start`, `/help`, `/list`, `/status`, `/top`, `/top_session`, `/map`, `/top_week` and `/top_month` in a private chat. The watchlist and thresholds are public. Set `TELEGRAM_CHAT_ID` to the positive ID of your private admin chat. Only this account can use `/user_stats`, `/inbox`, `/reply`, `/watch`, `/remove`, `/health` and `/errors` and receive operational notices. The administrator and every registered private user who has not blocked the bot receive all new price alerts. Each recipient has an independent delivery record. Send /start to see the welcome message and ranking shortcuts. Group messages are ignored. The bot replies in Russian.
 
 ## Quick start
 
@@ -142,6 +142,12 @@ Today starts at midnight in Moscow. DAU, WAU and MAU count unique accounts that 
 Only non-admin users can submit feedback. Send `/feedback Your message` or select `/feedback` and send one text message within 15 minutes. Use `/cancel` to stop. Another command also cancels the prompt. The limit is 3,500 UTF-16 code units.
 
 Tap **Ответить** below a new notification, then send your response as the next message. Use `/inbox` or `/reply` to choose a pending request, including older requests without buttons. Use the navigation buttons to switch pages. The direct command `/reply 42 Your response` also works. The bot routes replies to the original chat. Telegram acceptance closes the request and deletes the inbox record. Failed deliveries remain open.
+
+### Session heatmap
+
+/map sends a PNG of all watched MOEX stocks with positive turnover and complete opening and turnover data for the main session. Each tile covers a share of the total ruble turnover (sum of ISS candle value). The color shows the change from the first minute open to the last available close. Saturation is capped at ±3%. Small tiles may omit text. The map uses the same session calendar as /top_session, including the previous session outside trading hours.
+
+A background job checks for changes every two minutes. On upgrade, the loader replays the session to fill missing turnover. The queue retains the PNG for retries. The JVM needs java.desktop, fontconfig and a Cyrillic font such as DejaVu Sans. No display server is required.
 
 ### Top movers
 
