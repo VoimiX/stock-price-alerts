@@ -56,6 +56,39 @@ class HeatmapTest : PostgresTest() {
     }
 
     @Test
+    fun weeklyMapUsesRollingWindowAndSkipsIncompleteStocks() {
+        for (role in listOf(false, true)) assertTrue(menu(role).any { it.name == "/map_week" })
+        watch()
+        watch("MOEX:GAZP")
+        val end = weekend.epochSecond
+        val start = end - 7 * 86400L
+        fun candle(ts: Long, price: String, value: Int?) =
+            Quote(ts, price.toBigDecimal(), 80.toBigDecimal(), value?.toBigDecimal())
+        transaction {
+            assertContains(requireNotNull(enqueueWeekMap(42, null)), "/map_week")
+            save(stockId(symbol), listOf(candle(start, "100", 9000), candle(start+60, "105", 500),
+                candle(end, "100.5", 800), candle(end+60, "90", 10000)))
+            val gazp = stockId("MOEX:GAZP")
+            save(gazp, listOf(candle(start-60, "50", null), candle(start+60, "49", null), candle(end, "48", 1000)))
+            val missing = mutableListOf<String>()
+            val partial = readWeekMap(weekend, missing)
+            assertEquals(listOf("MOEX:GAZP"), missing)
+            assertEquals(listOf(MapTile("SBER", 1300.0, 0.5)), partial.tiles)
+            assertContains(partial.caption, "1 из 2")
+            save(gazp, listOf(candle(start+60, "49", 500)))
+            val full = readWeekMap(weekend)
+            assertEquals(listOf(MapTile("GAZP", 1500.0, -4.0), MapTile("SBER", 1300.0, 0.5)), full.tiles)
+            assertNull(full.coverage)
+            assertContains(full.caption, "7 дней")
+            assertFalse("⚠" in full.caption)
+            val snapshot = MapSnapshot(full, renderMap(full))
+            assertNotNull(enqueueMap(42, weekend, snapshot))
+            assertNull(enqueueWeekMap(42, snapshot))
+        }
+        assertEquals(1, messages().size)
+    }
+
+    @Test
     fun pngReachesTelegramAsMultipart() {
         for (role in listOf(false,true)) assertTrue(menu(role).any { it.name=="/map" })
         val session = mainSession(weekend)
@@ -64,6 +97,7 @@ class HeatmapTest : PostgresTest() {
         val image = ImageIO.read(png.inputStream())
         assertEquals(1500, image.width)
         assertEquals(tileColor(2.0).rgb, image.getRGB(100,300))
+        assertEquals(tileColor(2.0).rgb, image.getRGB(750, 1450))
         assertTrue(tileColor(-2.0).red > tileColor(-2.0).green)
         transaction { assertNull(enqueueMap(42, weekend, MapSnapshot(data,png))) }
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)

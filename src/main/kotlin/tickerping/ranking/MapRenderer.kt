@@ -97,20 +97,12 @@ internal fun renderMap(map: MarketMap): ByteArray {
             color = ink
             fillRect(0,0,1500,1500)
             text("Мосбиржа", 36, 76, 52, white, true)
-            text("Основная сессия  /  ${map.date}  ·  ${map.time} МСК", 38, 125, 29, muted)
+            val period = if (map.session == null) "Последние 7 дней" else "Основная сессия"
+            text("$period  /  ${map.date}  ·  ${map.time} МСК", 38, 125, 29, muted)
             val volume = amount(map.tiles.sumOf { it.turnover })
             text(volume, 1460 - getFontMetrics(Font(Font.SANS_SERIF, Font.BOLD, 44)).stringWidth(volume), 73, 44, white, true)
             text("Оборот на карте", 1212, 124, 28, muted)
-            drawTiles(map.tiles, 30, 158, 1440, 1210)
-            text("Площадь — оборот в ₽", 36, 1439, 29, white, true)
-            text(map.coverage?.let { "TickerPing   /   $it" } ?: "TickerPing", 36, 1477, 25, muted)
-            for (i in -3..3) {
-                val left = 606 + (i + 3) * 124
-                color = tileColor(i.toDouble())
-                fillRoundRect(left, 1400, 118, 28, 8, 8)
-                val label = when (i) { -3 -> "≤−3%"; 3 -> "≥+3%"; else -> (if (i > 0) "+" else "") + i + "%" }
-                text(label, left + 59 - getFontMetrics(Font(Font.SANS_SERIF, Font.PLAIN, 26)).stringWidth(label)/2, 1465, 26, muted)
-            }
+            drawTiles(map.tiles, 30, 158, 1440, image.height - 158 - 30)
         }
     } finally { g.dispose() }
     return ByteArrayOutputStream().use {

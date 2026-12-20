@@ -12,6 +12,8 @@ import tickerping.persistence.latestPrices
 import tickerping.persistence.save
 import tickerping.persistence.rows
 import tickerping.ranking.mainSession
+import tickerping.ranking.nextTurnoverBatch
+import tickerping.ranking.weekSeconds
 import tickerping.persistence.stockId
 import tickerping.persistence.transaction
 import tickerping.ranking.TopPeriod
@@ -33,7 +35,8 @@ fun startMonitor() {
         val oldest = now.minusSeconds(TopPeriod.MONTH.days * 86400).epochSecond
         val cursors = transaction {
             val recovering = prepareRecovery(loader.market, now.epochSecond)
-            // Replay only the current map window for pre-upgrade rows without turnover.
+            // Limit historical turnover downloads to two tickers per MOEX poll.
+            val weekly = if (loader.market == Market.MOEX) nextTurnoverBatch() else emptySet()
             val session = mainSession(now)
             val replay = if (loader.market == Market.MOEX) rows("""
                 select s.symbol from stocks s where s.market='MOEX' and
@@ -44,7 +47,12 @@ fun startMonitor() {
             latestPrices(loader.market).map { (symbol, latest) ->
                 // Request a spare week on cold start or after a gap longer than the ranking window.
                 val since = if (latest == null || latest < oldest) oldest - 7L * 86400 else latest
-                QuoteCursor(symbol, if (symbol in replay) minOf(since, session.start) else since, symbol in recovering)
+                val from = when (symbol) {
+                    in weekly -> minOf(since, now.epochSecond - weekSeconds)
+                    in replay -> minOf(since, session.start)
+                    else -> since
+                }
+                QuoteCursor(symbol, from, symbol in recovering)
             }
         }
         val result = loader.load(cursors, now)

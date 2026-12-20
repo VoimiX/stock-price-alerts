@@ -9,6 +9,7 @@ import tickerping.monitoring.quoteStatus
 import tickerping.persistence.rows
 import tickerping.ranking.TopPeriod
 import tickerping.ranking.enqueueMap
+import tickerping.ranking.enqueueWeekMap
 import tickerping.ranking.topCache
 import tickerping.ranking.rsiReport
 import tickerping.telegram.acceptDraft
@@ -45,6 +46,7 @@ ${marketIntro()}
 
 /top_session — за основную сессию Мосбиржи
 /map — тепловая карта акций за основную сессию
+/map_week — тепловая карта акций за 7 дней
 /top_week — за 7 дней
 /top_month — за 30 дней
 
@@ -100,6 +102,7 @@ private val commands = buildList {
         })
     }
     add(singleReply("/map", "Тепловая карта акций за основную сессию") { enqueueMap(it.chat) })
+    add(singleReply("/map_week", "Тепловая карта акций за 7 дней") { enqueueWeekMap(it.chat) })
     add(singleReply("/rsi", "Перекупленность и перепроданность") { rsiReport() })
     add(singleReply("/list", "Список акций и пороги") { watchList() })
     add(singleReply("/status", "Статус котировок") { quoteStatus() })
@@ -134,7 +137,7 @@ private fun helpText(admin: Boolean): String = buildString {
     append(menu(admin).joinToString("\n") { "${it.name} — ${it.description}" })
     append("\n\n/top_session показывает изменение цены с открытия основной сессии Мосбиржи (09:00–19:00 МСК). В рейтинг попадают акции с изменением от 1%.")
     append("\n⚠️ Вне основной сессии бот показывает итоги последней завершённой сессии.")
-    append("\n\n/map — площадь плитки показывает оборот в рублях, цвет — изменение цены с открытия основной сессии. Зелёный — рост, красный — падение.")
+    append("\n\n/map — площадь плитки показывает оборот в рублях, цвет — изменение цены с открытия основной сессии. Зелёный — рост, красный — падение.\n/map_week — оборот и изменение цены за последние 7 дней по всем сессиям.")
     if (admin) append("\n\n/watch US:NVDA — ±$defaultDailyThreshold% за 24 часа\n/watch MOEX:SBER 7d 5\n/remove US:NVDA 24h")
 }
 
