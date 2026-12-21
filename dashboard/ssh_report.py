@@ -69,7 +69,7 @@ def events(start):
             raise RuntimeError('SSH journal unavailable')
 
 
-def ban_details(output, database='/var/lib/fail2ban/fail2ban.sqlite3'):
+def ban_details(output, database='/var/lib/fail2ban/fail2ban.sqlite3', jail='sshd'):
     # fail2ban-client prints local server time. Use its deadline even if the
     # configured duration changed after the original database entry.
     active = {}
@@ -79,34 +79,57 @@ def ban_details(output, database='/var/lib/fail2ban/fail2ban.sqlite3'):
             continue
         address, *rest = line.split(maxsplit=1)
         ip = str(ipaddress.ip_address(address))
-        active[ip] = (None, None)
+        active[ip] = (None, None, None)
         if not rest:
             continue
         try:
             start, end = rest[0].split(' = ')
-            starts[ip] = int(datetime.strptime(start.split(' + ')[0], '%Y-%m-%d %H:%M:%S').timestamp())
-            active[ip] = (int(datetime.strptime(end, '%Y-%m-%d %H:%M:%S').timestamp()), None)
+            started, seconds = start.split(' + ')
+            starts[ip] = int(datetime.strptime(started, '%Y-%m-%d %H:%M:%S').timestamp())
+            until = int(datetime.strptime(end, '%Y-%m-%d %H:%M:%S').timestamp())
+            active[ip] = (until, None, int(seconds) if seconds.isdigit() else None)
         except (ValueError, OverflowError):
             continue
     if not starts:
         return active
     try:
         with closing(sqlite3.connect(Path(database).as_uri() + '?mode=ro', uri=True, timeout=1)) as db:
-            for ip, ts, count in db.execute("SELECT ip, timeofban, bancount FROM bips WHERE jail='sshd'"):
+            for ip, ts, count in db.execute("SELECT ip, timeofban, bancount FROM bips WHERE jail=?", (jail,)):
                 if ip in starts and abs(starts[ip] - ts) <= 1 and count > 0:
-                    active[ip] = (active[ip][0], count)
+                    active[ip] = (active[ip][0], count, active[ip][2])
     except sqlite3.Error:
         pass  # Keep active bans visible when history is unavailable.
     return active
 
 
-def bans():
+def bans(jail):
     try:
-        result = subprocess.check_output(['fail2ban-client', 'get', 'sshd', 'banip', '--with-time'],
+        result = subprocess.check_output(['fail2ban-client', 'get', jail, 'banip', '--with-time'],
                                          timeout=5, text=True)
-        return ban_details(result)
+        return ban_details(result, jail=jail)
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
+
+
+def ssh_summary(events, country, now):
+    rules = {name: bans(name) for name in ('sshd', 'sshd-slow')}
+    active = {}
+    for name, entries in rules.items():
+        for ip, (until, count, duration) in (entries or {}).items():
+            active.setdefault(ip, []).append(dict(jail=name, until=until, count=count, duration=duration))
+    # Keep the effective deadline for older clients. Counts belong to individual jails.
+    effective = {}
+    for ip, details in active.items():
+        details.sort(key=lambda d: d['until'] or 0, reverse=True)
+        effective[ip] = (details[0]['until'] if all(d['until'] for d in details) else None,
+                         details[0]['count'] if len(details) == 1 else None)
+    available = any(entries is not None for entries in rules.values())
+    data = activity(events, effective if available else None, country, now)
+    data['jails'] = {name: len(entries) if entries is not None else None for name, entries in rules.items()}
+    for row in data['sources']:
+        if row['banned']:
+            row['bans'] = active[row['ip']]
+    return data
 
 
 def subnet_rules(entries):
@@ -136,14 +159,51 @@ def subnet_rules(entries):
     return networks
 
 
+def full_blocks(entries):
+    sets = {s['name']: s.get('elem', []) for entry in entries if (s := entry.get('set'))}
+    networks = {}
+    for entry in entries:
+        rule = entry.get('rule', {})
+        expr = rule.get('expr', [])
+        if rule.get('chain') != 'inbound' or not any('drop' in part for part in expr):
+            continue
+        conditions = [part for part in expr if 'counter' not in part and 'drop' not in part]
+        if len(conditions) != 1:
+            continue
+        match = conditions[0].get('match', {})
+        if match.get('op') != '==' or match.get('left', {}).get('payload') != {'protocol': 'ip', 'field': 'saddr'}:
+            continue
+        source = match['right']
+        group = isinstance(source, str) and source.startswith('@')
+        packets = None if group else next((p['counter']['packets'] for p in expr if 'counter' in p), None)
+        for item in (sets[source[1:]] if group else [source]):
+            if isinstance(item, dict):
+                prefix = item['prefix']
+                item = (prefix['addr'], prefix['len'])
+            net = ipaddress.ip_network(item)
+            label = str(net.network_address) if net.num_addresses == 1 else str(net)
+            networks[net] = dict(cidr=label, size=net.num_addresses, packets=packets, allPorts=True)
+    return networks
+
+
 def add_subnets(data, db=None):
+    networks = {}
+    errors = (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError)
     try:
         raw = subprocess.check_output(['/usr/sbin/nft', '-j', 'list', 'chain', 'inet',
                                        'tickerping_ssh_deny', 'input'], timeout=5)
         networks = subnet_rules(json.loads(raw)['nftables'])
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
-        data['subnets'] = None
-        return
+    except errors:
+        data['sshRulesUnavailable'] = True
+    try:
+        raw = subprocess.check_output(['/usr/sbin/nft', '-j', 'list', 'table', 'inet',
+                                       'tickerping_ip_deny'], timeout=5)
+        networks.update(full_blocks(json.loads(raw)['nftables']))
+    except errors:
+        data['fullRulesUnavailable'] = True
+        if data.get('sshRulesUnavailable'):
+            data['subnets'] = None
+            return
     if db:
         for net, info in networks.items():
             entry, bits = db.get_with_prefix_len(str(net.network_address))
@@ -152,9 +212,11 @@ def add_subnets(data, db=None):
     data['subnets'] = list(networks.values())
     for row in data['sources']:
         address = ipaddress.ip_address(row['ip'])
-        for net in networks:
+        for net, info in networks.items():
             if address in net:
-                row['subnet'] = str(net)
+                row['subnet'] = info['cidr']
+                if info.get('allPorts'):
+                    row['allPorts'] = True
                 break
 
 
@@ -266,7 +328,7 @@ def main():
     def country(ip):
         return ((db.get(ip) if db else None) or {}).get('country', {}).get('iso_code', '')
 
-    data = activity(events(now - 86400), bans(), country, now)
+    data = ssh_summary(events(now - 86400), country, now)
     add_subnets(data, db)
     try:
         data['firewall'] = firewall_report(now, country)
@@ -274,7 +336,13 @@ def main():
         print('Firewall summary unavailable', type(error).__name__)
     path = Path('/run/tickerping-ssh/report.json')
     tmp = path.with_suffix('.tmp')
-    tmp.write_text(json.dumps(data), encoding='utf-8')
+    # The dashboard API reads at most 256 KiB. Preserve totals if rows need trimming.
+    payload = json.dumps(data, separators=(',', ':'))
+    while len(payload) > 262144 and data['sources']:
+        data['truncated'] = True
+        del data['sources'][-50:]
+        payload = json.dumps(data, separators=(',', ':'))
+    tmp.write_text(payload, encoding='utf-8')
     os.chmod(tmp, 0o640)
     tmp.replace(path)
 

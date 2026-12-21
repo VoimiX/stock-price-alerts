@@ -1,6 +1,6 @@
-import {useState,useEffect,useRef} from 'react'
+import {useState,useEffect,useRef,useId} from 'react'
 import {createRoot} from 'react-dom/client'
-import {KeyRound,ShieldAlert,Activity,LayoutGrid,Send,Users,Server,RefreshCw,CalendarDays,Bell,TriangleAlert,Inbox,UserPlus,MessageSquare,ArrowUpRight,ChartNoAxesCombined,CheckCircle2,Database,Cpu,MemoryStick,Clock3} from 'lucide-react'
+import {Info,KeyRound,ShieldAlert,Activity,LayoutGrid,Send,Users,Server,RefreshCw,CalendarDays,Bell,TriangleAlert,Inbox,UserPlus,MessageSquare,ArrowUpRight,ChartNoAxesCombined,CheckCircle2,Database,Cpu,MemoryStick,Clock3} from 'lucide-react'
 import History from './History'
 import './app.css'
 
@@ -436,6 +436,18 @@ function SshChart({data,title,failed}){
     </article>
 }
 
+function PermanentBlocks({data}){
+    const rules=data.subnets||[]
+    return <div className="logins ssh-networks">
+        {data.fullRulesUnavailable&&<small role="alert">Нет данных о блокировках на всех портах.</small>}
+        {data.sshRulesUnavailable&&<small role="alert">Нет данных о правилах только для SSH.</small>}
+        <Table title="Бессрочные блокировки" cols={['Подсеть или IP','Страна','Адресов','Порты','Отброшено пакетов']}
+            rows={rules.map(n=>[<bdi>{n.cidr}</bdi>,<Country code={n.country}/>,fmt(n.size),n.allPorts?'Все порты':'TCP/22',fmt(n.packets)])}
+            empty={data.subnets==null||data.fullRulesUnavailable||data.sshRulesUnavailable?'Данные nftables неполные':'Бессрочных блокировок нет'}/>
+        {!!rules.length&&<small>Пакеты с момента загрузки правила. Прочерк означает, что отдельного счётчика для адреса нет.</small>}
+    </div>
+}
+
 function Firewall({report,error}){
     const [selected,select]=useState(23)
     const data=report.firewall
@@ -465,6 +477,7 @@ function Firewall({report,error}){
             <div className="traffic-axis">{[0,6,12,18,24].map(i=><small key={i}>{hourLabel(hours[0].ts+i*3600)}</small>)}</div>
             <small>Серые интервалы без замеров. График учитывает DROP основной цепочки. Блокировки SSH показаны отдельно.</small>
         </article>
+        <PermanentBlocks data={report}/>
         <div className="logins">
             <h2>Выборка из журнала · 24 часа</h2>
             <small>Частота записи ограничена. Доля страны рассчитана от всех пакетов в выборке. Сервис указан по порту назначения и протоколу. Совпадение не означает, что он запущен.</small>
@@ -486,12 +499,50 @@ function Firewall({report,error}){
     </section>
 }
 
+const jailNames={'sshd':'Быстрый перебор','sshd-slow':'Медленный перебор'}
+
+function banDescription({count,duration}){
+    const ordinal=['','Первая','Вторая','Третья','Четвёртая','Пятая'][count]
+    const title=ordinal?ordinal+' блокировка':count?count+'-я блокировка':'Блокировка'
+    const term=({28800:'8 часов',86400:'24 часа',259200:'3 дня',604800:'7 дней'})[duration]
+    return duration?title+' на '+(term||formatDowntime(duration)):title+' · длительность неизвестна'
+}
+
+function BanDetail({ban}){
+    const [open,show]=useState(false)
+    const id=useId(),target=useRef(null)
+    useEffect(()=>{
+        if(!open)return
+        const outside=e=>{if(!target.current?.contains(e.target))show(false)}
+        const escape=e=>{if(e.key==='Escape')show(false)}
+        document.addEventListener('pointerdown',outside)
+        document.addEventListener('keydown',escape)
+        return ()=>{
+            document.removeEventListener('pointerdown',outside)
+            document.removeEventListener('keydown',escape)
+        }
+    },[open])
+    return <span className="ban-detail" ref={target}
+        onPointerEnter={e=>{if(e.pointerType==='mouse')show(true)}}
+        onPointerLeave={e=>{if(e.pointerType==='mouse')show(false)}}>
+        <button type="button" className="ban-trigger" aria-describedby={id}
+            onFocus={e=>{if(e.target.matches(':focus-visible'))show(true)}} onBlur={()=>show(false)}
+            onClick={()=>show(!open)}>
+            <b className="ssh-ban">{jailNames[ban.jail]||'Блокировка'} <Info size={14} aria-hidden="true"/></b>
+            <span>{ban.until?'до '+incidentTime(ban.until)+' МСК':'Срок неизвестен'}</span>
+        </button>
+        <span role="tooltip" id={id} hidden={!open}>{banDescription(ban)}</span>
+    </span>
+}
+
 function SshBan({row,offline}){
-    if(row.subnet&&!row.banned)return <span className="ssh-ban">По подсети<br/>{row.subnet}</span>
-    if(offline)return 'Нет данных'
-    if(!row.banned)return 'Нет бана Fail2ban'
-    return <span><b className="ssh-ban">Блокировка{row.banCount?' №'+row.banCount:''}</b><br/>
-        {row.bannedUntil?'до '+incidentTime(row.bannedUntil)+' МСК':'Срок неизвестен'}</span>
+    const permanent=row.allPorts?'Все порты · бессрочно':row.subnet?'По подсети '+row.subnet:null
+    if(!permanent&&!row.banned)return offline?'Нет полных данных':'Нет бана Fail2ban'
+    const bans=row.bans??(row.banned?[{until:row.bannedUntil,count:row.banCount}]:[])
+    return <span className="ssh-bans">
+        {permanent&&<b className="ssh-ban">{permanent}</b>}
+        {bans.map(b=><BanDetail key={row.ip+'-'+b.jail} ban={b}/>)}
+    </span>
 }
 
 function SshPanel({updated,firewall}){
@@ -509,31 +560,33 @@ function SshPanel({updated,firewall}){
     if(firewall)return <Firewall report={data} error={error}/>
     const sources=data.sources.filter(r=>filter==='all'||(filter==='blocked'?(r.banned||r.subnet):r.accepted>0))
     const pages=Math.max(1,Math.ceil(sources.length/7)),current=Math.min(page,pages)
-    const offline=data.blocked==null
+    const missing=Object.keys(data.jails||{}).filter(key=>data.jails[key]==null)
+    const offline=data.blocked==null||missing.length>0
+    const partial=offline&&data.blocked!=null
     return <section className="ssh">
         <small>Последние 24 часа · {incidentTime(data.since)} — {incidentTime(data.asOf)} МСК · Сбор раз в 2 минуты</small>
         {(error||Date.now()/1000-data.asOf>300)&&<div role="alert">Сводка устарела. Показаны последние доступные данные.</div>}
-        {offline&&<div role="alert">Статус блокировок Fail2ban недоступен.</div>}
+        {offline&&<div role="alert">Нет данных по {missing.join(', ')||'Fail2ban'}. {partial&&'Показаны только известные блокировки.'}</div>}
         <div className="cards">
             <Card icon={ShieldAlert} color="amber" label="Отказы" value={data.failed} note="Неудачные попытки"/>
             <Card icon={KeyRound} color="green" label="Успешные входы" value={data.accepted} note="Включая автоматизацию"/>
             <Card icon={Users} label="IP-адреса" value={fmt(data.sources.length)+(data.truncated?'+':'')} note="Входы и блокировки"/>
-            <Card icon={Server} color="violet" label="Баны Fail2ban" value={data.blocked} note="IP в Fail2ban на момент сбора"/>
+            <Card icon={Server} color="violet" label="Баны Fail2ban" value={partial?'≥ '+fmt(data.blocked):data.blocked} note="Уникальные IP под баном"/>
         </div>
+        {data.jails&&<div className="ssh-rules">
+            <span><b>Быстрый перебор · {fmt(data.jails.sshd)} IP</b><small>5 отказов за 10 минут · бан от 8 часов до 7 дней</small></span>
+            <span><b>Медленный перебор · {fmt(data.jails['sshd-slow'])} IP</b><small>10 отказов за 24 часа · бан на 7 дней</small></span>
+            <small>В общем числе каждый IP учитывается один раз.</small>
+        </div>}
         <div className="pair">
             <SshChart data={data} title="Отказы по часам" failed/>
             <SshChart data={data} title="Успешные входы по часам"/>
         </div>
-        <div className="logins ssh-networks">
-            <Table title="Заблокированные подсети" cols={['Подсеть','Страна','Адресов','Порт','Срок','Отброшено пакетов']}
-                rows={(data.subnets||[]).map(n=>[<bdi>{n.cidr}</bdi>,<Country code={n.country}/>,fmt(n.size),'TCP/22','Бессрочно',fmt(n.packets)])}
-                empty={data.subnets==null?'Данные nftables недоступны':'Заблокированных подсетей нет'}/>
-            {!!data.subnets?.length&&<small>nftables · Пакеты с момента загрузки правила. Один вход может вызвать несколько пакетов.</small>}
-        </div>
+        <PermanentBlocks data={data}/>
         <div className="logins">
             <div className="range request-tabs">{[['all','Все IP'],['accepted','Успешные входы'],['blocked','Заблокированные']].map(([key,title])=>
                 <button key={key} aria-pressed={filter===key} onClick={()=>{choose(key);move(1)}}>{title}</button>)}</div>
-            {data.truncated&&<small>Таблица ограничена 1 000 адресами. Итоги включают все попытки.</small>}
+            {data.truncated&&<small>Показана часть адресов. Итоги включают все попытки.</small>}
             <Table title="Источники SSH" cols={['IP-адрес','Страна','Отказы','Входы','Последняя попытка, МСК','Блокировка']}
                 rows={sources.slice((current-1)*7,current*7).map(r=>[<bdi>{r.ip}</bdi>,<Country code={r.country}/>,fmt(r.failed),fmt(r.accepted),
                     r.last?incidentTime(r.last):'—',<SshBan row={r} offline={offline}/>])}

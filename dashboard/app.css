@@ -143,6 +143,16 @@ footer{padding:22px 0 34px;font-size:12px}
 .ssh .ssh-ok i:last-child{background:#008677}
 .ssh .ssh-failed i:last-child{background:#de7519}
 .ssh-ban{color:#ac381c}
+.ssh-bans{display:grid;gap:8px;min-width:0}
+.ban-detail{position:relative;display:block}
+.ban-trigger{display:block;width:100%;padding:3px 0;text-align:inherit;min-height:44px}
+.ban-trigger b{display:block}
+.ban-trigger svg{vertical-align:-2px;color:var(--gray)}
+.ban-detail [role=tooltip]{position:absolute;z-index:3;right:0;bottom:100%;width:max-content;max-width:min(240px,75vw);padding:8px 12px;border-radius:8px;background:#152341;color:white;font-size:13px;font-weight:500;box-shadow:0 3px 12px #14234526;text-align:left}
+.ssh-rules{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;background:white;border:1px solid #e1e8f3;border-radius:16px;padding:18px}
+.ssh-rules span{display:grid;gap:5px;font-size:15px}
+.ssh-rules>small{grid-column:1/-1}
+@media(max-width:740px){.ssh-rules{grid-template-columns:1fr;padding:14px}}
 .ssh .card .label{flex-wrap:wrap}
 .ssh .logins td{overflow-wrap:anywhere}
 .ssh .traffic-axis{gap:4px}

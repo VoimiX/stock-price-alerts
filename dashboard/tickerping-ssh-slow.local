@@ -1,0 +1,12 @@
+[sshd-slow]
+enabled = true
+filter = sshd
+backend = systemd
+port = 22
+protocol = tcp
+banaction = nftables-multiport
+maxretry = 10
+findtime = 86400
+bantime = 604800
+bantime.increment = false
+usedns = no
