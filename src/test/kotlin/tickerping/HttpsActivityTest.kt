@@ -5,6 +5,21 @@ import kotlin.test.*
 import tickerping.admin.readActivity
 
 class HttpsActivityTest {
+    @Test fun onlyBanVisibleUnprotectedAddresses() {
+        val data = mapOf("recent" to listOf(mapOf("ip" to "a"), mapOf("ip" to "a"),
+            mapOf("ip" to "b", "operator" to true), mapOf("ip" to "c"),
+            mapOf("ip" to "d", "status" to 429, "path" to "/admin/flags/de.svg")))
+        for (ip in listOf("b", "c", "d", "outside")) {
+            assertNull(tickerping.admin.webBans(data, "c", listOf(ip)) { fail("unexpected call") })
+        }
+        val updated = tickerping.admin.webBans(data, "c", listOf("a")) {
+            assertEquals(listOf("a", "b", "c", "d"), it["ips"])
+            mapOf("blocked" to listOf("a"), "eligible" to emptyList())
+        }
+        assertNotNull(updated?.get("bans"))
+        assertNull(tickerping.admin.webBans(data, "c", listOf("a")) { mapOf("blocked" to emptyList()) })
+    }
+
     @Test fun countOnlyAdminChallengesAcrossRotationAndPages() {
         val dir = Files.createTempDirectory("tp-challenges")
         try {

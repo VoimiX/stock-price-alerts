@@ -1,6 +1,6 @@
 import {useState,useEffect,useRef,useId} from 'react'
 import {createRoot} from 'react-dom/client'
-import {Info,KeyRound,ShieldAlert,Activity,LayoutGrid,Send,Users,Server,RefreshCw,CalendarDays,Bell,TriangleAlert,Inbox,UserPlus,MessageSquare,ArrowUpRight,ChartNoAxesCombined,CheckCircle2,Database,Cpu,MemoryStick,Clock3} from 'lucide-react'
+import {Ban,Info,KeyRound,ShieldAlert,Activity,LayoutGrid,Send,Users,Server,RefreshCw,CalendarDays,Bell,TriangleAlert,Inbox,UserPlus,MessageSquare,ArrowUpRight,ChartNoAxesCombined,CheckCircle2,Database,Cpu,MemoryStick,Clock3} from 'lucide-react'
 import History from './History'
 import './app.css'
 
@@ -279,7 +279,7 @@ const vulnerabilityRules=[
         url:'https://www.akamai.com/blog/security-research/cve-2025-29635-mirai-campaign-targets-d-link-devices'}
 ]
 
-function RequestLog({rows,server}){
+function RequestLog({rows,server,bans,onBan,busy,message}){
     const causes={
         plain_http:'На HTTPS-порт пришёл обычный HTTP-запрос',
         missing_host:'Отсутствует заголовок Host',
@@ -304,7 +304,15 @@ function RequestLog({rows,server}){
     const [opened,open]=useState(null)
     const cols=['Время, МСК','IP-адрес','Страна','Протокол','Категория','Запрос','Код']
     return <article>
-        <h2>{server?'Ошибки сервера · 5xx':'Последние подозрительные запросы'}</h2>
+        <div className="ban-heading">
+            <h2>{server?'Ошибки сервера · 5xx':'Последние подозрительные запросы'}</h2>
+            {!server&&rows.length>0&&<button className="ban-page" disabled={busy||!bans?.eligible.length} onClick={onBan}>
+                {busy?'Блокировка…':'Забанить всех'}
+            </button>}
+        </div>
+        {!server&&message&&<p role="status">{message}</p>}
+        {!server&&rows.length>0&&<small>{!bans?'Не удалось проверить блокировки.':
+            'Только IP на этой странице. Защищённые адреса и IPv6 пропускаются. Доступно для бана — '+bans.eligible.length+'.'}</small>}
         {!rows.length?<p className="quiet">{server?'Ошибок сервера за период нет':'Подозрительных запросов за период нет'}</p>:
         <table className="requests">
             <thead><tr>{cols.map(c=><th key={c}>{c}</th>)}</tr></thead>
@@ -327,7 +335,9 @@ function RequestLog({rows,server}){
                 )
                 return <tbody key={key} onKeyDown={e=>{if(e.key==='Escape')open(null)}}>
                     <tr className="request-row" onClick={()=>open(expanded?null:key)}>
-                        {[incidentTime(r.ts),r.ip,<Country code={r.country}/>,r.protocol||'HTTPS',rule?'Попытка эксплуатации уязвимости':reasons[r.kind],
+                        {[incidentTime(r.ts),<span className="request-ip">{r.ip}
+                            {!server&&bans?.blocked.includes(r.ip)&&<span title="Заблокирован на всех портах" role="img" aria-label="Заблокирован на всех портах"><Ban size={15} aria-hidden="true"/></span>}
+                        </span>,<Country code={r.country}/>,r.protocol||'HTTPS',rule?'Попытка эксплуатации уязвимости':reasons[r.kind],
                             <button className="request-path" title={r.request} aria-expanded={expanded}
                                 aria-label={'Подробности запроса '+r.ip+' '+incidentTime(r.ts)}>
                                 <bdi>{r.request||'Подробнее'}</bdi>
@@ -363,7 +373,27 @@ function CountryShares({countries,total}){
 function Security({updated}){
     const [page,goPage]=useState(1)
     const [server,selectServer]=useState(false)
+    const [busy,markBusy]=useState(false),[message,notify]=useState(''),[revision,reload]=useState(0)
+    async function banPage(){
+        const ips=data.bans.eligible
+        if(!ips.length||busy||!window.confirm('Заблокировать бессрочно на всех портах?\n\n'+ips.join('\n')))return
+        markBusy(true)
+        notify('')
+        try{
+            const response=await fetch('/admin/api/security/ban?page='+data.page,{
+                method:'POST',headers:{'X-Ban-IPs':ips.join(',')},signal:AbortSignal.timeout(12000)})
+            if(response.status===409)notify('Список изменился. Проверьте адреса и повторите действие.')
+            else{
+                if(!response.ok)throw Error()
+                const next=await response.json()
+                set(next)
+                notify('Заблокировано IP — '+ips.length+'.')
+            }
+        }catch{notify('Не удалось подтвердить блокировку. Проверьте обновлённый список.')}
+        finally{markBusy(false);reload(n=>n+1)}
+    }
     function switchLog(value){
+        notify('')
         if(server===value)return
         goPage(1)
         selectServer(value)
@@ -373,12 +403,13 @@ function Security({updated}){
     useEffect(()=>{
         const controller=new AbortController()
         fail(false)
+        if(busy)return
         fetch('/admin/api/security'+(server?'?errorsPage='+page:page>1?'?page='+page:''),{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)])})
             .then(r=>{if(!r.ok)throw Error();return r.json()})
             .then(d=>{if(!controller.signal.aborted){set(d);fail(false)}})
             .catch(()=>{if(!controller.signal.aborted)fail(true)})
         return ()=>controller.abort()
-    },[updated,page,server])
+    },[updated,page,server,busy,revision])
     if(error)return <div role="alert">Не удалось загрузить статистику трафика. Нажмите «Обновить».</div>
     if(!data)return <p>Загрузка журнала запросов…</p>
     if(!data.available)return <article>Журнал запросов недоступен.</article>
@@ -396,15 +427,15 @@ function Security({updated}){
         <Traffic data={data}/>
         <div className="logins">
             <div className="range request-tabs">
-                <button aria-pressed={!server} onClick={()=>switchLog(false)}>Подозрительные · {fmt(data.flagged)}</button>
-                <button aria-pressed={server} onClick={()=>switchLog(true)}>Ошибки 5xx · {fmt(data.errors)}</button>
+                <button disabled={busy} aria-pressed={!server} onClick={()=>switchLog(false)}>Подозрительные · {fmt(data.flagged)}</button>
+                <button disabled={busy} aria-pressed={server} onClick={()=>switchLog(true)}>Ошибки 5xx · {fmt(data.errors)}</button>
             </div>
-            <RequestLog key={server} rows={data.recent} server={server}/>
+            <RequestLog key={server} rows={data.recent} server={server} bans={data.bans} onBan={banPage} busy={busy} message={message}/>
             {data.pages>1&&<div className="split">
                 <small>Страница {data.page} из {data.pages}</small>
                 <div className="range">
-                    <button disabled={data.page<=1} onClick={()=>goPage(data.page-1)}>Назад</button>
-                    <button disabled={data.page>=data.pages} onClick={()=>goPage(data.page+1)}>Далее</button>
+                    <button disabled={busy||data.page<=1} onClick={()=>{notify("");goPage(data.page-1)}}>Назад</button>
+                    <button disabled={busy||data.page>=data.pages} onClick={()=>{notify("");goPage(data.page+1)}}>Далее</button>
                 </div>
             </div>}
             <small>Нажмите на строку, чтобы увидеть подробности. {server?'Ошибки сервера учитываются отдельно.':'Учитываются HTTP 400, отказы входа с переданными учётными данными, 403, 429 и обращения к типовым путям сканирования. Это не доказывает атаку.'}</small>

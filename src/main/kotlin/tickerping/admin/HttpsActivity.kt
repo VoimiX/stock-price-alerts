@@ -124,6 +124,7 @@ internal fun readActivity(directory: Path, now: Long, end: Int = Int.MAX_VALUE):
     val hourly = IntArray(24)
     val flagged = IntArray(24)
     val sources = mutableMapOf<String, Source>()
+    val operators = mutableSetOf<String>()
     val countries = mutableMapOf<String, Int>()
     val recent = ArrayDeque<Map<String, Any>>()
     val serverRecent = ArrayDeque<Map<String, Any>>()
@@ -153,6 +154,7 @@ internal fun readActivity(directory: Path, now: Long, end: Int = Int.MAX_VALUE):
             val country = fields[2].takeIf(countryPattern::matches).orEmpty()
             val status = fields[3].toIntOrNull() ?: return@forEachLine
             val kind = fields[4]
+            if (kind == "admin" && status in 200..299) operators.add(ip)
             val bucket = ((ts - start - 1) / 3600).toInt()
             hourly[bucket]++
             countries.merge(country, 1, Int::plus)
@@ -185,7 +187,9 @@ internal fun readActivity(directory: Path, now: Long, end: Int = Int.MAX_VALUE):
         "bytes" to bytes, "files" to files.size, "total" to hourly.sum(), "flagged" to flagged.sum(),
         "serverRecent" to withReasons(reasons, serverRecent.reversed()),
         "authChallenges" to authChallenges,
-        "unique" to sources.size, "limited" to limited, "errors" to errors, "recent" to withReasons(reasons, recent.reversed()),
+        "unique" to sources.size, "limited" to limited, "errors" to errors, "recent" to withReasons(reasons, recent.reversed()).map {
+            it + ("operator" to (it["ip"] in operators))
+        },
         "hours" to hourly.indices.map { mapOf("ts" to start + it * 3600, "total" to hourly[it], "flagged" to flagged[it]) },
         "ips" to sources.entries.sortedByDescending { it.value.count }.take(10).map {
             mapOf("ip" to it.key, "country" to it.value.country, "count" to it.value.count)

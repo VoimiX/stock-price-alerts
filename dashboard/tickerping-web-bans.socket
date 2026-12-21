@@ -1,0 +1,12 @@
+[Unit]
+Description=TickerPing firewall control socket
+
+[Socket]
+ListenStream=/run/tickerping-web-bans.sock
+SocketGroup=tickerping
+SocketMode=0660
+Accept=yes
+MaxConnections=4
+
+[Install]
+WantedBy=sockets.target

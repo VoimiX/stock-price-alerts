@@ -252,3 +252,13 @@ persists between runs.
 
 Running `gradle test` outside the test stack skips the PostgreSQL tests.
 They reset the tables before each case and require the dedicated test JDBC URL.
+
+### Dashboard IP blocks
+
+The suspicious requests table uses the live IPv4 all-port drops in inet tickerping_ip_deny, including prefixes. The confirmation covers unique eligible addresses on one page. The current client, successful admin clients in the sampled log, rate-limited admin assets and protected networks are excluded. SSH-only jails are independent.
+
+* Require the existing inbound drop rule for @blocked and the boot service loading /etc/tickerping/ip-deny.nft with an explicit IPv4 elements list in set blocked. Back up this file before installation.
+* Create root-only /etc/tickerping/ban-protected.txt with one trusted administrative IP or CIDR per line, including SSH management addresses. Keep this file outside Git. Missing or empty protection disables the operation.
+* Install dashboard/web_bans.py and ssh_report.py as root-owned files in /usr/local/lib/tickerping. Install tickerping-web-bans.socket and tickerping-web-bans@.service in /etc/systemd/system with Unix line endings. Run systemctl daemon-reload and systemctl enable --now tickerping-web-bans.socket. Only trusted processes may belong to group tickerping. The socket grants permission to add public IPv4 blocks.
+* Apply the exact POST location from dashboard/nginx.conf.example, check nginx -t and reload. Keep the application loopback-only. Use HTTPS with a browser sending Sec-Fetch-Site. Rebuild the dashboard and JAR. Verify GET /admin/api/security returns bans on a populated page.
+* Blocks are permanent. To undo, remove the address from the persistent elements list and the live blocked set. The SSH report follows on its next timer tick.

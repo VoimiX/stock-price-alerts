@@ -1,0 +1,19 @@
+[Unit]
+Description=TickerPing firewall request
+
+[Service]
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/tickerping/web_bans.py
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=8
+CapabilityBoundingSet=CAP_NET_ADMIN
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+ProtectSystem=strict
+ReadWritePaths=/etc/tickerping /run/tickerping-web-lock
+RuntimeDirectory=tickerping-web-lock
+RuntimeDirectoryPreserve=yes
+UMask=0077

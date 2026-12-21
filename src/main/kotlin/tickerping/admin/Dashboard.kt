@@ -120,9 +120,12 @@ internal fun registerDashboard(server: HttpServer, admin: AdminConfig) {
                 ex.responseHeaders.set("WWW-Authenticate", "Basic realm=\"TickerPing\", charset=\"UTF-8\"")
                 return@use status(401)
             }
-            if (ex.requestMethod != "GET") return@use status(405)
             val path = ex.requestURI.rawPath
-            val data = if (path in setOf("/admin/api/stats", "/admin/api/login-failures", "/admin/api/security")) {
+            val ban = path == "/admin/api/security/ban"
+            if (ex.requestMethod != (if (ban) "POST" else "GET")) return@use status(405)
+            if (ban && (ex.requestHeaders.getFirst("Sec-Fetch-Site") != "same-origin" ||
+                    ex.requestHeaders.getFirst("X-Ban-IPs").isNullOrBlank())) return@use status(403)
+            val data = if (ban || path in setOf("/admin/api/stats", "/admin/api/login-failures", "/admin/api/security")) {
                 ex.responseHeaders.set("Content-Type", "application/json")
                 try {
                     val query = ex.requestURI.rawQuery
@@ -130,11 +133,16 @@ internal fun registerDashboard(server: HttpServer, admin: AdminConfig) {
                         val report = Path.of("/run/tickerping-ssh/report.json")
                         if (!Files.isReadable(report)) return@use status(503)
                         Files.newInputStream(report).use { json.readTree(it.readNBytes(262144)) }
-                    } else if (path == "/admin/api/security") {
+                    } else if (ban || path == "/admin/api/security") {
                         val errors = query?.startsWith("errorsPage=") == true
                         val page = if (query == null) 1 else query.takeIf { errors || it.startsWith("page=") }
                             ?.substringAfter('=')?.toIntOrNull()?.takeIf { it > 0 } ?: return@use status(400)
-                        httpsActivity(page, errors)
+                        if (ban && errors) return@use status(400)
+                        val activity = httpsActivity(page, errors)
+                        val selected = if (ban) ex.requestHeaders.getFirst("X-Ban-IPs").split(",") else null
+                        if (ban && activity["page"] != page) return@use status(409)
+                        if (errors) activity else webBans(activity, ex.requestHeaders.getFirst("X-Real-IP"), selected)
+                            ?: return@use status(409)
                     } else if (path == "/admin/api/login-failures") {
                         val before = if (query == null) Long.MAX_VALUE else
                             query.takeIf { it.startsWith("before=") }?.substringAfter('=')?.toLongOrNull()
