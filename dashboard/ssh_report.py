@@ -211,6 +211,9 @@ def add_subnets(data, db=None):
             if entry and bits <= net.prefixlen:
                 info['country'] = entry.get('country', {}).get('iso_code', '')
     data['subnets'] = list(networks.values())
+    for row in data.get('firewall', {}).get('sources', []):
+        address = ipaddress.ip_address(row['ip'])
+        row['allPorts'] = any(info.get('allPorts') and address in net for net, info in networks.items())
     for row in data['sources']:
         address = ipaddress.ip_address(row['ip'])
         for net, info in networks.items():
@@ -330,11 +333,11 @@ def main():
         return ((db.get(ip) if db else None) or {}).get('country', {}).get('iso_code', '')
 
     data = ssh_summary(events(now - 86400), country, now)
-    add_subnets(data, db)
     try:
         data['firewall'] = firewall_report(now, country)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         print('Firewall summary unavailable', type(error).__name__)
+    add_subnets(data, db)
     path = Path('/run/tickerping-ssh/report.json')
     tmp = path.with_suffix('.tmp')
     # The dashboard API reads at most 256 KiB. Preserve totals if rows need trimming.

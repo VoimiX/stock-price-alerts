@@ -279,6 +279,10 @@ const vulnerabilityRules=[
         url:'https://www.akamai.com/blog/security-research/cve-2025-29635-mirai-campaign-targets-d-link-devices'}
 ]
 
+function BlockedIcon(){
+    return <span title="Заблокирован на всех портах" role="img" aria-label="Заблокирован на всех портах"><Ban size={15} aria-hidden="true"/></span>
+}
+
 function RequestLog({rows,server,bans,onBan,busy,message}){
     const causes={
         plain_http:'На HTTPS-порт пришёл обычный HTTP-запрос',
@@ -336,7 +340,7 @@ function RequestLog({rows,server,bans,onBan,busy,message}){
                 return <tbody key={key} onKeyDown={e=>{if(e.key==='Escape')open(null)}}>
                     <tr className="request-row" onClick={()=>open(expanded?null:key)}>
                         {[incidentTime(r.ts),<span className="request-ip">{r.ip}
-                            {!server&&(bans?.blocked.includes(r.ip)?<span title="Заблокирован на всех портах" role="img" aria-label="Заблокирован на всех портах"><Ban size={15} aria-hidden="true"/></span>:
+                            {!server&&(bans?.blocked.includes(r.ip)?<BlockedIcon/>:
                                 bans?.protected?.includes(r.ip)&&<DetailTip label="Защищён от блокировки">
                                     <Shield size={16} aria-hidden="true"/>
                                 </DetailTip>)}
@@ -470,13 +474,19 @@ function SshChart({data,title,failed}){
     </article>
 }
 
+const addressForms = new Intl.PluralRules('ru-RU')
+function BlockTarget({cidr,size}){
+    const unit={one:'адрес',few:'адреса',many:'адресов'}[addressForms.select(size)]
+    return <span><bdi>{cidr}</bdi>{size>1&&<small> ({fmt(size)} {unit})</small>}</span>
+}
+
 function PermanentBlocks({data}){
     const rules=data.subnets||[]
     return <div className="logins ssh-networks">
         {data.fullRulesUnavailable&&<small role="alert">Нет данных о блокировках на всех портах.</small>}
         {data.sshRulesUnavailable&&<small role="alert">Нет данных о правилах только для SSH.</small>}
-        <Table title="Бессрочные блокировки" cols={['Подсеть или IP','Страна','Адресов','Порты','Отброшено пакетов']}
-            rows={rules.map(n=>[<bdi>{n.cidr}</bdi>,<Country code={n.country}/>,fmt(n.size),n.allPorts?'Все порты':'TCP/22',fmt(n.packets)])}
+        <Table title="Бессрочные блокировки" cols={['Подсеть или IP','Страна','Порты','Отброшено пакетов']}
+            rows={rules.map(n=>[<BlockTarget cidr={n.cidr} size={n.size}/>,<Country code={n.country}/>,n.allPorts?'Все порты':'TCP/22',fmt(n.packets)])}
             empty={data.subnets==null||data.fullRulesUnavailable||data.sshRulesUnavailable?'Данные nftables неполные':'Бессрочных блокировок нет'}/>
         {!!rules.length&&<small>Пакеты с момента загрузки правила. Прочерк означает, что отдельного счётчика для адреса нет.</small>}
     </div>
@@ -525,8 +535,9 @@ function Firewall({report,error}){
                             100*n/logged<0.01?'<0,01%':fmt(+(100*n/logged).toFixed(2))+'%'
                         ])}/>
                 </div>
+                {report.fullRulesUnavailable&&<small>Статус блокировки IP на всех портах недоступен.</small>}
                 <Table title="Топ-10 IP по отброшенным пакетам" cols={['IP-адрес','Страна','Отброшено','Последний пакет, МСК']}
-                    rows={sources.map(r=>[<bdi>{r.ip}</bdi>,<Country code={r.country}/>,fmt(r.count),r.last?incidentTime(r.last):'—'])}/>
+                    rows={sources.map(r=>[<span className="request-ip"><bdi>{r.ip}</bdi>{r.allPorts&&<BlockedIcon/>}</span>,<Country code={r.country}/>,fmt(r.count),r.last?incidentTime(r.last):'—'])}/>
                 <small>Последняя запись · {incidentTime(data.latest)} МСК · Геолокация <a href="https://db-ip.com/" target="_blank" rel="noreferrer">DB-IP</a></small>
             </>}
         </div>

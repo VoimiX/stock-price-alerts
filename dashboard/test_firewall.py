@@ -8,6 +8,18 @@ from ssh_report import service_name, add_subnets, drop_count, drop_history, pack
 
 
 class FirewallTest(unittest.TestCase):
+    @patch('ssh_report.subprocess.check_output', return_value=b'{"nftables":[]}')
+    @patch('ssh_report.full_blocks')
+    @patch('ssh_report.subnet_rules')
+    def test_firewall_sources_show_only_all_port_blocks(self, ssh, full, nft):
+        from ipaddress import ip_network
+        ssh.return_value = {ip_network('192.0.2.0/24'): {}}
+        full.return_value = {ip_network(cidr): {'allPorts': True} for cidr in
+                             ('192.0.2.1', '198.51.100.0/24', '2001:db8::1')}
+        rows = [dict(ip=ip) for ip in ('192.0.2.1', '192.0.2.2', '198.51.100.5', '2001:db8::1', '2001:db8::2')]
+        add_subnets(dict(sources=[], firewall=dict(sources=rows)))
+        self.assertEqual([True, False, True, True, False], [row['allPorts'] for row in rows])
+
     def test_metadata(self):
         self.assertEqual('192.0.2.1 TCP 80', metadata('IP 192.0.2.1.25 > 192.0.2.2.80: tcp 0'))
         self.assertEqual('2001:db8::1 UDP 42', metadata('IP6 2001:db8::1.33 > ::1.42: UDP, length 9'))
