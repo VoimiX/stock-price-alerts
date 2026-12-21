@@ -1,6 +1,6 @@
 import {useState,useEffect,useRef,useId} from 'react'
 import {createRoot} from 'react-dom/client'
-import {Ban,Info,KeyRound,ShieldAlert,Activity,LayoutGrid,Send,Users,Server,RefreshCw,CalendarDays,Bell,TriangleAlert,Inbox,UserPlus,MessageSquare,ArrowUpRight,ChartNoAxesCombined,CheckCircle2,Database,Cpu,MemoryStick,Clock3} from 'lucide-react'
+import {Shield,Ban,Info,KeyRound,ShieldAlert,Activity,LayoutGrid,Send,Users,Server,RefreshCw,CalendarDays,Bell,TriangleAlert,Inbox,UserPlus,MessageSquare,ArrowUpRight,ChartNoAxesCombined,CheckCircle2,Database,Cpu,MemoryStick,Clock3} from 'lucide-react'
 import History from './History'
 import './app.css'
 
@@ -336,7 +336,10 @@ function RequestLog({rows,server,bans,onBan,busy,message}){
                 return <tbody key={key} onKeyDown={e=>{if(e.key==='Escape')open(null)}}>
                     <tr className="request-row" onClick={()=>open(expanded?null:key)}>
                         {[incidentTime(r.ts),<span className="request-ip">{r.ip}
-                            {!server&&bans?.blocked.includes(r.ip)&&<span title="Заблокирован на всех портах" role="img" aria-label="Заблокирован на всех портах"><Ban size={15} aria-hidden="true"/></span>}
+                            {!server&&(bans?.blocked.includes(r.ip)?<span title="Заблокирован на всех портах" role="img" aria-label="Заблокирован на всех портах"><Ban size={15} aria-hidden="true"/></span>:
+                                bans?.protected?.includes(r.ip)&&<DetailTip label="Защищён от блокировки">
+                                    <Shield size={16} aria-hidden="true"/>
+                                </DetailTip>)}
                         </span>,<Country code={r.country}/>,r.protocol||'HTTPS',rule?'Попытка эксплуатации уязвимости':reasons[r.kind],
                             <button className="request-path" title={r.request} aria-expanded={expanded}
                                 aria-label={'Подробности запроса '+r.ip+' '+incidentTime(r.ts)}>
@@ -540,6 +543,13 @@ function banDescription({count,duration}){
 }
 
 function BanDetail({ban}){
+    return <DetailTip text={banDescription(ban)}>
+        <b className="ssh-ban">{jailNames[ban.jail]||'Блокировка'} <Info size={14} aria-hidden="true"/></b>
+        <span>{ban.until?'до '+incidentTime(ban.until)+' МСК':'Срок неизвестен'}</span>
+    </DetailTip>
+}
+
+function DetailTip({label,text,children}){
     const [open,show]=useState(false)
     const id=useId(),target=useRef(null)
     useEffect(()=>{
@@ -556,13 +566,12 @@ function BanDetail({ban}){
     return <span className="ban-detail" ref={target}
         onPointerEnter={e=>{if(e.pointerType==='mouse')show(true)}}
         onPointerLeave={e=>{if(e.pointerType==='mouse')show(false)}}>
-        <button type="button" className="ban-trigger" aria-describedby={id}
+        <button type="button" className="ban-trigger" aria-label={label} aria-describedby={id}
             onFocus={e=>{if(e.target.matches(':focus-visible'))show(true)}} onBlur={()=>show(false)}
-            onClick={()=>show(!open)}>
-            <b className="ssh-ban">{jailNames[ban.jail]||'Блокировка'} <Info size={14} aria-hidden="true"/></b>
-            <span>{ban.until?'до '+incidentTime(ban.until)+' МСК':'Срок неизвестен'}</span>
+            onClick={e=>{e.stopPropagation();show(!open)}}>
+            {children}
         </button>
-        <span role="tooltip" id={id} hidden={!open}>{banDescription(ban)}</span>
+        <span role="tooltip" id={id} hidden={!open}>{text||label}</span>
     </span>
 }
 

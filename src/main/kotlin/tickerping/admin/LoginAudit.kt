@@ -31,13 +31,18 @@ private fun login(header: String): Pair<String, Int> {
     }
 }
 
+internal fun forwardedAddress(exchange: HttpExchange): InetAddress? {
+    val peer = exchange.remoteAddress.address
+    // Only the local reverse proxy may supply client metadata.
+    return if (peer.isLoopbackAddress) exchange.requestHeaders.getFirst("X-Real-IP")
+        ?.takeIf { addressLiteral.matches(it) && (':' in it || it.count { c -> c == '.' } == 3) }
+        ?.let { runCatching { InetAddress.getByName(it) }.getOrNull() } else null
+}
+
 internal fun recordFailedLogin(exchange: HttpExchange, header: String) {
     if (header.isBlank()) return
     val peer = exchange.remoteAddress.address
-    // Only the local reverse proxy may supply client metadata.
-    val forwarded = if (peer.isLoopbackAddress) exchange.requestHeaders.getFirst("X-Real-IP")
-        ?.takeIf { addressLiteral.matches(it) && (':' in it || it.count { c -> c == '.' } == 3) }
-        ?.let { runCatching { InetAddress.getByName(it) }.getOrNull() } else null
+    val forwarded = forwardedAddress(exchange)
     val country = if (forwarded == null) null else
         exchange.requestHeaders.getFirst("X-Geo-Country")?.takeIf(countryCode::matches)
     try {

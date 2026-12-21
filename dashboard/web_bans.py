@@ -26,13 +26,22 @@ def live():
 
 def install(ips):
     old = CONFIG.read_bytes()
-    text = old.decode()
-    match = re.search(r'\bset\s+blocked\s*\{[^{}]*\belements\s*=\s*\{([^{}]*)\}', text)
-    if not match:
-        raise ValueError('unexpected nft config')
-    addresses = [str(ipaddress.IPv4Address(x.strip())) for x in match[1].split(',') if x.strip()]
-    merged = list(dict.fromkeys(addresses + ips))
-    new = text[:match.start(1)] + ' ' + ', '.join(merged) + ' ' + text[match.end(1):]
+    new = old.decode()
+    commands = []
+    for version, name in ((4, 'blocked'), (6, 'blocked6')):
+        additions = [str(addr) for addr in ips if addr.version == version]
+        if not additions:
+            continue
+        match = re.search(r'\bset\s+' + name + r'\s*\{\s*type\s+ipv' + str(version) +
+                          r'_addr\s*;?\s*(?:elements\s*=\s*\{([^{}]*)\}\s*;?\s*)?\}', new)
+        if not match:
+            raise ValueError('unexpected nft config')
+        previous = [str(ipaddress.ip_address(x.strip())) for x in (match[1] or '').split(',') if x.strip()]
+        merged = list(dict.fromkeys(previous + additions))
+        block = 'set %s {\n        type ipv%d_addr\n        elements = { %s }\n    }' % (
+            name, version, ', '.join(merged))
+        new = new[:match.start()] + block + new[match.end():]
+        commands.append('add element inet %s %s { %s }' % (TABLE, name, ', '.join(additions)))
 
     def replace(data):
         with tempfile.NamedTemporaryFile(dir=CONFIG.parent, delete=False) as tmp:
@@ -44,7 +53,8 @@ def install(ips):
         finally:
             Path(tmp.name).unlink(missing_ok=True)
 
-    args = ('add', 'element', 'inet', TABLE, 'blocked', '{', ', '.join(ips), '}')
+    # Submit both families in a single nft transaction.
+    args = (';\n'.join(commands),)
     nft('-c', *args)
     replace(new.encode())
     try:
@@ -55,33 +65,40 @@ def install(ips):
 
 
 def handle(request):
-    client = ipaddress.ip_address(request['client'])
+    def address(raw):
+        if not isinstance(raw, str) or '%' in raw:
+            raise ValueError('invalid IP')
+        return ipaddress.ip_address(raw)
+
+    client = address(request['client'])
     ips = list(dict.fromkeys(request['ips']))
     if not 1 <= len(ips) <= 7:
         raise ValueError('invalid page')
-    protected = {str(client), *request['protected']}
+    protected = {client, *(address(ip) for ip in request['protected'])}
     trusted = [ipaddress.ip_network(line) for raw in ALLOW.read_text().splitlines()
                if (line := raw.partition('#')[0].strip())]
     if not trusted:
         raise ValueError('empty protection list')
     networks = live()
-    blocked, eligible = [], []
+    blocked, eligible, exempt = [], [], []
     for ip in ips:
-        addr = ipaddress.ip_address(ip)
+        addr = address(ip)
         if any(addr in net for net in networks):
             blocked.append(ip)
-        elif (str(addr) == ip and addr.version == 4 and addr.is_global and not addr.is_multicast
-              and not addr.is_reserved and ip not in protected and not any(addr in net for net in trusted)):
+        elif addr in protected or any(addr in net for net in trusted):
+            exempt.append(ip)
+        elif (addr.is_global and (addr.version == 4 or addr.ipv4_mapped is None) and not addr.is_multicast
+              and not addr.is_reserved):
             eligible.append(ip)
     if request['selected'] and request['selected'] == eligible:
-        install(eligible)
+        install(list(dict.fromkeys(address(ip) for ip in eligible)))
         networks = live()
         if not all(any(ipaddress.ip_address(ip) in net for net in networks) for ip in eligible):
             raise RuntimeError('unconfirmed firewall update')
         blocked.extend(eligible)
         print('Blocked via dashboard:', *eligible, file=sys.stderr)
         eligible = []
-    return dict(blocked=blocked, eligible=eligible)
+    return dict(blocked=blocked, eligible=eligible, protected=exempt)
 
 
 if __name__ == '__main__':

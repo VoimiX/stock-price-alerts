@@ -171,7 +171,8 @@ def full_blocks(entries):
         if len(conditions) != 1:
             continue
         match = conditions[0].get('match', {})
-        if match.get('op') != '==' or match.get('left', {}).get('payload') != {'protocol': 'ip', 'field': 'saddr'}:
+        payload = match.get('left', {}).get('payload', {})
+        if match.get('op') != '==' or payload.get('field') != 'saddr' or payload.get('protocol') not in ('ip', 'ip6'):
             continue
         source = match['right']
         group = isinstance(source, str) and source.startswith('@')

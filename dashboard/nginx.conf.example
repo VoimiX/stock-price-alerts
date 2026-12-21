@@ -57,7 +57,17 @@ map $tp_record $tp_detail {
 }
 log_format tp_end '$pid $connection $request_id $status';
 log_format tp_security '$msec $remote_addr $tp_country $status $tp_route$tp_detail';
-limit_req_zone $binary_remote_addr zone=tp_admin:1m rate=5r/s;
+# Empty keys bypass the other bucket. All paths still require Basic authentication.
+map $uri $tp_static_ip {
+    default "";
+    ~^/admin/(app\.(css|js)|flags/[a-z][a-z]\.svg)$ $binary_remote_addr;
+}
+map $tp_static_ip $tp_admin_ip {
+    default "";
+    "" $binary_remote_addr;
+}
+limit_req_zone $tp_admin_ip zone=tp_admin_dynamic:1m rate=5r/s;
+limit_req_zone $tp_static_ip zone=tp_admin_static:1m rate=20r/s;
 # Port 80 stays local to nginx. Never log request bodies or raw query values here.
 map "$status:$uri" $tp_http_record {
     default 1;
@@ -87,7 +97,7 @@ server {
     client_body_buffer_size 16k;
     client_body_timeout 5s;
     location = /admin/api/security/ban {
-        limit_req zone=tp_admin burst=3 nodelay;
+        limit_req zone=tp_admin_dynamic burst=3 nodelay;
         limit_req_status 429;
         limit_except POST { deny all; }
         proxy_set_header Host 127.0.0.1;
@@ -100,7 +110,8 @@ server {
     }
     location @denied { js_content audit.denied; }
     location ~ ^/admin(/(app\.css|app\.js|flags/[a-z][a-z]\.svg|api/stats|api/login-failures|api/security)?)?$ {
-        limit_req zone=tp_admin burst=20 nodelay;
+        limit_req zone=tp_admin_dynamic burst=20 nodelay;
+        limit_req zone=tp_admin_static burst=100 nodelay;
         limit_req_status 429;
         error_page 403 = @denied;
         limit_except GET { deny all; }

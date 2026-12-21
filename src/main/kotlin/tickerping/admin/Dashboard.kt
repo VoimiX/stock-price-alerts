@@ -1,5 +1,6 @@
 package tickerping.admin
 
+import com.github.benmanes.caffeine.cache.Caffeine
 import com.sun.net.httpserver.HttpServer
 import java.security.MessageDigest
 import java.nio.file.Files
@@ -98,7 +99,25 @@ internal fun dashboardData(): Map<String, Any?> {
     }
 }
 
+// Shared across HTML, assets and API. Successful asset loads never consume the failure budget.
+internal class LoginBudget {
+    private var tokens = 21.0
+    private var last = System.nanoTime()
+
+    @Synchronized
+    fun check(now: Long, valid: () -> Boolean): Int {
+        tokens = minOf(21.0, tokens + (now - last).coerceAtLeast(0) / 200_000_000.0)
+        last = maxOf(now, last)
+        if (tokens < 1) return 429
+        if (valid()) return 200
+        tokens--
+        return 401
+    }
+}
+
 internal fun registerDashboard(server: HttpServer, admin: AdminConfig) {
+    val failures = Caffeine.newBuilder().maximumSize(4096).expireAfterAccess(java.time.Duration.ofMinutes(1))
+        .build<java.net.InetAddress, LoginBudget>()
     val auth = Base64.getEncoder().encodeToString("${admin.user}:${admin.password}".toByteArray()).toByteArray()
     val files = mapOf("index.html" to "text/html", "app.js" to "text/javascript", "app.css" to "text/css")
     server.createContext("/admin") { exchange ->
@@ -115,7 +134,12 @@ internal fun registerDashboard(server: HttpServer, admin: AdminConfig) {
                 set("Referrer-Policy", "no-referrer")
             }
             val header = ex.requestHeaders.getFirst("Authorization").orEmpty()
-            if (!header.startsWith("Basic ", true) || !MessageDigest.isEqual(auth, header.drop(6).toByteArray())) {
+            val ip = forwardedAddress(ex) ?: ex.remoteAddress.address
+            val result = if (header.isBlank()) 401 else failures.get(ip) { LoginBudget() }.check(System.nanoTime()) {
+                header.startsWith("Basic ", true) && MessageDigest.isEqual(auth, header.drop(6).toByteArray())
+            }
+            if (result == 429) return@use status(429)
+            if (result == 401) {
                 recordFailedLogin(ex, header)
                 ex.responseHeaders.set("WWW-Authenticate", "Basic realm=\"TickerPing\", charset=\"UTF-8\"")
                 return@use status(401)
@@ -165,6 +189,9 @@ internal fun registerDashboard(server: HttpServer, admin: AdminConfig) {
                 ex.responseHeaders.set("Content-Type", "$type; charset=utf-8")
                 AdminConfig::class.java.getResourceAsStream("/admin/$file")?.use { it.readBytes() }
                     ?: return@use status(404)
+            }
+            if (path.startsWith("/admin/flags/") && ex.responseHeaders.getFirst("Content-Type").startsWith("image/svg+xml")) {
+                ex.responseHeaders.set("Cache-Control", "private, max-age=2592000")
             }
             ex.sendResponseHeaders(200, data.size.toLong())
             ex.responseBody.write(data)

@@ -216,4 +216,7 @@ footer{padding:22px 0 34px;font-size:12px}
 .ban-page{color:#b42331;background:#fff5f5;border:1px solid #ffc9ce;border-radius:10px;padding:10px 14px;font-weight:600}
 .ban-page:disabled{color:#69758a;background:#f6f7fb;border-color:#e3e7ef;cursor:default}
 .request-ip{overflow-wrap:anywhere}
-.request-ip span{display:inline-flex;color:#c42638;vertical-align:middle;margin-left:5px}
+.request-ip [role=img]{display:inline-flex;color:#c42638;vertical-align:middle;margin-left:5px}
+.request-ip .ban-detail{display:inline-block;vertical-align:middle}
+.request-ip .ban-trigger{min-height:28px;width:28px;text-align:center}
+.request-ip .ban-trigger svg{color:#1768cc;fill:#e2efff}

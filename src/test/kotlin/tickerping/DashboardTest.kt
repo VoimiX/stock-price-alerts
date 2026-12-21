@@ -17,6 +17,15 @@ import tickerping.persistence.change
 import tickerping.persistence.transaction
 
 class DashboardTest : PostgresTest() {
+    @Test fun loginBudgetOnlyChargesFailures() {
+        val budget = tickerping.admin.LoginBudget()
+        val now = System.nanoTime()
+        repeat(150) { assertEquals(200, budget.check(now) { true }) }
+        repeat(21) { assertEquals(401, budget.check(now) { false }) }
+        assertEquals(429, budget.check(now) { fail("must not check another password") })
+        assertEquals(401, budget.check(now + 200_000_000L) { false })
+    }
+
     @Test
     fun rankingRepliesAreCountedOnceAfterSuccessfulDelivery() {
         for (command in listOf("/top", "/top_week", "/top_month", "/top", "/help", "/top_fake")) {
@@ -49,6 +58,13 @@ class DashboardTest : PostgresTest() {
                     java.util.Base64.getEncoder().encodeToString(credentials.toByteArray()))
                 return client.send(req.build(), HttpResponse.BodyHandlers.ofString())
             }
+            fun cache(response: HttpResponse<String>) = response.headers().firstValue("Cache-Control").get()
+            assertEquals("no-store", cache(get("flags/de.svg", null)))
+            assertEquals("no-store", cache(get("api/security")))
+            assertEquals("no-store", cache(get("flags/xx-missing.svg")))
+            val flag = get("flags/de.svg")
+            assertEquals(200, flag.statusCode())
+            assertEquals("private, max-age=2592000", cache(flag))
             val path = "api/login-failures"
             assertEquals(401, get(path, null).statusCode())
             assertEquals(401, get("api/security", null).statusCode())
