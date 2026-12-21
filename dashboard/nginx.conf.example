@@ -2,10 +2,15 @@ geoip2 /var/lib/tickerping-geo/country.mmdb {
     auto_reload 1h;
     $tp_country country iso_code;
 }
-map $uri $tp_route {
+map "$request_method:$request_uri" $tp_route {
+    ~^POST:/GponForm/diag_Form(?:\?|$) router;
+    default $tp_uri_route;
+}
+map $uri $tp_uri_route {
     default other;
     ~*(^|/)\.env([./]|$) env;
     ~*(^|/)\.(git|svn|hg)(/|$) vcs;
+    /static/admin/javascript/hetong.js adminScan;
     /goform/set_prohibiting router;
     ~*(^|/)boaform(/|$) router;
     ~*(^|/)(wp-|wordpress|xmlrpc\.php) wordpress;
@@ -49,7 +54,7 @@ map "$tp_route:$status:$tp_auth" $tp_record {
     default 0;
     ~:401:0$ 0;
     ~:(400|401|403|429|5[0-9][0-9]): 1;
-    ~^(env|vcs|wordpress|tools|system|router): 1;
+    ~^(env|vcs|wordpress|tools|system|router|adminScan): 1;
 }
 map $tp_record $tp_detail {
     default "";
@@ -68,12 +73,12 @@ map $tp_static_ip $tp_admin_ip {
 }
 limit_req_zone $tp_admin_ip zone=tp_admin_dynamic:1m rate=5r/s;
 limit_req_zone $tp_static_ip zone=tp_admin_static:1m rate=20r/s;
-# Port 80 stays local to nginx. Never log request bodies or raw query values here.
+# Port 80 stays local to nginx. Log only the sanitized preview, never raw bodies or query values.
 map "$status:$uri" $tp_http_record {
     default 1;
     ~^2[0-9][0-9]:/\.well-known/acme-challenge/ 0;
 }
-log_format tp_http '$msec $remote_addr $tp_country $status $tp_route v2http $request_time $tp_length - -:$request_id $request_method $tp_path $tp_keys $tp_agent';
+log_format tp_http '$msec $remote_addr $tp_country $status $tp_route v2http $request_time $tp_length $tp_body -:$request_id $request_method $tp_path $tp_keys $tp_agent';
 server {
     listen 80 default_server;
     server_name _;
@@ -81,7 +86,12 @@ server {
     access_log syslog:server=unix:/run/tickerping-reasons.sock,tag=tp_end,nohostname tp_end;
     access_log /var/log/tickerping-https/access.log tp_http if=$tp_http_record;
     location ^~ /.well-known/acme-challenge/ { root /var/www/tickerping-acme; }
-    location / { return 404; }
+    location / {
+        client_max_body_size 8k;
+        client_body_buffer_size 16k;
+        client_body_timeout 5s;
+        js_content audit.missing;
+    }
 }
 server {
     listen 443 ssl default_server;

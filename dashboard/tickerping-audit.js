@@ -3,6 +3,7 @@ const secret = /pass|pwd|token|key|auth|cookie|secret|credential|session|signatu
 const field = /^[a-zA-Z_][a-zA-Z0-9_.-]{0,47}$/
 function scalar(name, value) {
     if (secret.test(name)) return '***'
+    if ((name === 'action' || name === 'diag_action') && value === 'ping') return value
     if (typeof value === 'boolean' || value === null) return value
     if (/^(page|id|count|limit|offset|version|history|action|method|type|mode|command|cmd|path|filename|query|user|username|login|name|message|test|data|operation)$/i.test(name)
         && /^[a-z0-9_./ -]{1,120}$/i.test(String(value))

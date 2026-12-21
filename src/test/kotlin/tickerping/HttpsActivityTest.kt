@@ -35,6 +35,23 @@ class HttpsActivityTest {
         }
     }
 
+    @Test fun adminScannerIncludesLegacyHttpAndNewHttpsOnlyForTheTargetPath() {
+        val dir = Files.createTempDirectory("tp-admin-scan")
+        try {
+            val path = "/static/admin/javascript/hetong.js"
+            Files.writeString(dir.resolve("access.log"), listOf(
+                "other v2http 0.000 - - - GET $path - Browser",
+                "adminScan v2 0.000 - - - GET $path - Browser",
+                "other v2http 0.000 - - - GET $path.map - Browser",
+                "other v2http 0.000 - - - GET / - $path"
+            ).joinToString("\n") { "99999.100 ::1 FI 404 $it" })
+            val rows = readActivity(dir, 100000)["recent"] as List<*>
+            assertEquals(listOf("http", "http", "adminScan", "adminScan"), rows.map { (it as Map<*, *>)["kind"] })
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
     @Test fun port80SharesHistoryWithHttpsAndSeparatesErrors() {
         val dir = Files.createTempDirectory("tp-http")
         try {

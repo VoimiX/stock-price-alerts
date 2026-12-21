@@ -13,6 +13,9 @@ main,.nav{width:min(1190px,93%);margin:auto}
 .logins td{font-variant-numeric:tabular-nums}
 .logins button:disabled{opacity:.42;cursor:default}
 .logins .split{flex-wrap:wrap}
+.ssh-networks{scroll-margin-top:12px}
+.ssh-networks .range button{padding:9px}
+.ssh-networks .range select{padding:6px 4px}
 @media(min-width:741px){.logins td,.logins th{text-align:left;width:auto}}
 @media(max-width:740px){.logins td:before{flex:none}.logins td{text-align:right}.logins bdi{min-width:0}}
 .brand{font-size:21px;font-weight:750;letter-spacing:-.7px;gap:10px}

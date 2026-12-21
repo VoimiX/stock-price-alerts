@@ -175,7 +175,7 @@ const countries=new Intl.DisplayNames(['ru'],{type:'region',fallback:'none'})
 function Country({code}){
     if(!code||!/^[A-Z]{2}$/.test(code)||!countries.of(code))return 'Не определена'
     return <span className="country"><img alt="" width="24" height="18" src={'/admin/flags/'+code.toLowerCase()+'.svg'}
-        onError={e=>e.currentTarget.hidden=true}/>{countries.of(code)}</span>
+        onError={e=>e.currentTarget.hidden=true}/>{code==='US'?'США':countries.of(code)}</span>
 }
 
 const activityLabels={
@@ -246,8 +246,9 @@ function LoginFailures({updated}){
 }
 
 const sections=['','messages','users','system','gateway','security']
-const currentTab=()=>['#logins','#ssh','#firewall'].includes(location.hash)?5:Math.max(0,sections.indexOf(location.hash.slice(1)))
-const reasons={http:'Запрос по HTTP',router:'Панели роутеров',auth:'Неудачная авторизация',forbidden:'Доступ запрещён',server:'Ошибка сервера',badRequest:'Некорректный запрос',env:'Файлы .env',vcs:'Файлы репозитория',wordpress:'WordPress',tools:'Служебные панели',system:'Системные файлы',rate:'Превышение лимита'}
+const reportTabs=['#ssh','#firewall','#blocks']
+const currentTab=()=>location.hash==='#logins'||reportTabs.includes(location.hash)?5:Math.max(0,sections.indexOf(location.hash.slice(1)))
+const reasons={adminScan:'Сканирование админок',http:'Запрос по HTTP',router:'Панели роутеров',auth:'Неудачная авторизация',forbidden:'Доступ запрещён',server:'Ошибка сервера',badRequest:'Некорректный запрос',env:'Файлы .env',vcs:'Файлы репозитория',wordpress:'WordPress',tools:'Служебные панели',system:'Системные файлы',rate:'Превышение лимита'}
 const hourLabel=t=>time(t*1000).slice(0,5)
 
 function Traffic({data}){
@@ -275,6 +276,8 @@ function Traffic({data}){
 
 // Only match exact method/path pairs. Links come from reviewed rules, never from request data.
 const vulnerabilityRules=[
+    {method:'POST',path:'/GponForm/diag_Form',id:'CVE-2018-10562',device:'DASAN GPON',
+        url:'https://github.com/advisories/GHSA-6x97-cqx6-mvmq'},
     {method:'POST',path:'/goform/set_prohibiting',id:'CVE-2025-29635',device:'D-Link DIR-823X',
         url:'https://www.akamai.com/blog/security-research/cve-2025-29635-mirai-campaign-targets-d-link-devices'}
 ]
@@ -347,7 +350,7 @@ function RequestLog({rows,server,bans,onBan,busy,message}){
                                 bans?.protected?.includes(r.ip)&&<DetailTip label="Защищён от блокировки">
                                     <Shield size={16} aria-hidden="true"/>
                                 </DetailTip>)}
-                        </span>,<Country code={r.country}/>,r.protocol||'HTTPS',rule?'Попытка эксплуатации уязвимости':reasons[r.kind],
+                        </span>,<Country code={r.country}/>,r.protocol||'HTTPS',rule?'Уязвимость':reasons[r.kind],
                             <button className="request-path" title={r.request} aria-expanded={expanded}
                                 aria-label={'Подробности запроса '+r.ip+' '+incidentTime(r.ts)}>
                                 <bdi>{r.request||'Подробнее'}</bdi>
@@ -483,14 +486,38 @@ function BlockTarget({cidr,size,automatic}){
     return <span className="request-ip"><bdi>{cidr}</bdi>{automatic&&<BlockedIcon automatic/>}{size>1&&<small> ({fmt(size)} {unit})</small>}</span>
 }
 
+const blocksPerPage=15
 function PermanentBlocks({data}){
     const rules=data.subnets||[]
-    return <div className="logins ssh-networks">
+    const [page,setPage]=useState(1)
+    const panel=useRef(null)
+    const pages=Math.max(1,Math.ceil(rules.length/blocksPerPage))
+    const current=Math.min(page,pages)
+    useEffect(()=>{if(page>pages)setPage(pages)},[page,pages])
+    const start=(current-1)*blocksPerPage
+    const visible=rules.slice(start,start+blocksPerPage)
+    function move(next){
+        setPage(next)
+        if(panel.current.getBoundingClientRect().top<0)panel.current.scrollIntoView({block:'start'})
+    }
+    const pager=pages>1&&<div className="split">
+        <small aria-live="polite">{start+1}–{start+visible.length} из {fmt(rules.length)}</small>
+        <div className="range">
+            <button disabled={current===1} onClick={()=>move(current-1)}>Назад</button>
+            <select aria-label="Страница бессрочных блокировок" value={current} onChange={e=>move(Number(e.target.value))}>
+                {Array.from({length:pages},(_,i)=><option key={i} value={i+1}>{i+1} из {pages}</option>)}
+            </select>
+            <button disabled={current===pages} onClick={()=>move(current+1)}>Далее</button>
+        </div>
+    </div>
+    return <div className="logins ssh-networks" ref={panel}>
         {data.fullRulesUnavailable&&<small role="alert">Нет данных о блокировках на всех портах.</small>}
         {data.sshRulesUnavailable&&<small role="alert">Нет данных о правилах только для SSH.</small>}
-        <Table title="Бессрочные блокировки" cols={['Подсеть или IP','Страна','Порты','Отброшено пакетов']}
-            rows={rules.map(n=>[<BlockTarget cidr={n.cidr} size={n.size} automatic={n.automatic}/>,<Country code={n.country}/>,n.allPorts?'Все порты':'TCP/22',fmt(n.packets)])}
+        {pager}
+        <Table key={current} title="Бессрочные блокировки" cols={['Подсеть или IP','Страна','Порты','Отброшено пакетов']}
+            rows={visible.map(n=>[<BlockTarget cidr={n.cidr} size={n.size} automatic={n.automatic}/>,<Country code={n.country}/>,n.allPorts?'Все порты':'TCP/22',fmt(n.packets)])}
             empty={data.subnets==null||data.fullRulesUnavailable||data.sshRulesUnavailable?'Данные nftables неполные':'Бессрочных блокировок нет'}/>
+        {pager}
         {!!rules.length&&<small>Пакеты с момента загрузки правила. Прочерк означает, что отдельного счётчика для адреса нет.</small>}
     </div>
 }
@@ -524,7 +551,6 @@ function Firewall({report,error}){
             <div className="traffic-axis">{[0,6,12,18,24].map(i=><small key={i}>{hourLabel(hours[0].ts+i*3600)}</small>)}</div>
             <small>Серые интервалы без замеров. График учитывает DROP основной цепочки. Блокировки SSH показаны отдельно.</small>
         </article>
-        <PermanentBlocks data={report}/>
         <div className="logins">
             <h2>Выборка из журнала · 24 часа</h2>
             <small>Частота записи ограничена. Доля страны рассчитана от всех пакетов в выборке. Сервис указан по порту назначения и протоколу. Совпадение не означает, что он запущен.</small>
@@ -612,7 +638,7 @@ function SshBan({row,offline}){
     </span>
 }
 
-function SshPanel({updated,firewall}){
+function SecurityReport({updated,tab}){
     const [data,set]=useState(null),[error,fail]=useState(false)
     const [filter,choose]=useState('all'),[page,move]=useState(1)
     useEffect(()=>{
@@ -624,7 +650,12 @@ function SshPanel({updated,firewall}){
         return ()=>controller.abort()
     },[updated])
     if(!data?.hours)return <article>{error||data?'Сводка недоступна':'Загрузка сводки…'}</article>
-    if(firewall)return <Firewall report={data} error={error}/>
+    if(tab==='#blocks')return <section className="ssh">
+        <small>Данные на {incidentTime(data.asOf)} МСК · Сбор раз в 2 минуты</small>
+        {(error||Date.now()/1000-data.asOf>300)&&<div role="alert">Сводка устарела. Показаны последние доступные данные.</div>}
+        <PermanentBlocks data={data}/>
+    </section>
+    if(tab==='#firewall')return <Firewall report={data} error={error}/>
     const sources=data.sources.filter(r=>filter==='all'||(filter==='blocked'?(r.banned||r.subnet):r.accepted>0))
     const pages=Math.max(1,Math.ceil(sources.length/7)),current=Math.min(page,pages)
     const missing=Object.keys(data.jails||{}).filter(key=>data.jails[key]==null)
@@ -649,7 +680,6 @@ function SshPanel({updated,firewall}){
             <SshChart data={data} title="Отказы по часам" failed/>
             <SshChart data={data} title="Успешные входы по часам"/>
         </div>
-        <PermanentBlocks data={data}/>
         <div className="logins">
             <div className="range request-tabs">{[['all','Все IP'],['accepted','Успешные входы'],['blocked','Заблокированные']].map(([key,title])=>
                 <button key={key} aria-pressed={filter===key} onClick={()=>{choose(key);move(1)}}>{title}</button>)}</div>
@@ -699,8 +729,9 @@ function App(){
                 <button aria-pressed={securityTab==='#logins'} onClick={()=>{location.hash='logins'}}>Неудачные входы</button>
                 <button aria-pressed={securityTab==='#ssh'} onClick={()=>{location.hash='ssh'}}>Безопасность SSH</button>
                 <button aria-pressed={securityTab==='#firewall'} onClick={()=>{location.hash='firewall'}}>Файрвол</button>
+                <button aria-pressed={securityTab==='#blocks'} onClick={()=>{location.hash='blocks'}}>Блокировки</button>
             </div>
-            {['#ssh','#firewall'].includes(securityTab)?<SshPanel firewall={securityTab==='#firewall'} updated={data?.health.time}/>:securityTab==='#logins'?<LoginFailures updated={data?.health.time}/>:<Security updated={data?.health.time}/>}
+            {reportTabs.includes(securityTab)?<SecurityReport tab={securityTab} updated={data?.health.time}/>:securityTab==='#logins'?<LoginFailures updated={data?.health.time}/>:<Security updated={data?.health.time}/>}
         </section>:data&&<Page key={tab} data={data} tab={tab} days={days} go={go}/>}
         <footer><span>TickerPing · Telegram</span>Автообновление раз в минуту</footer></main></>
 }

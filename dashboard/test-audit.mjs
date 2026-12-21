@@ -11,6 +11,10 @@ function preview(body){
     return bytes.toString()
 }
 assert.equal(preview(''),'-')
+assert.equal(preview('diag_action=ping&pin=1234'),'diag_action=ping&pin=***')
+assert.equal(preview('a'.repeat(8193)),'hidden')
+assert.equal(preview('action=ping&password=example&token=example'),'action=ping&password=***&token=***')
+assert.equal(preview('action=test&unknown=sensitive'),'action=test&unknown=***')
 assert.equal(preview([0,1]),'binary')
 assert.equal(preview('{"password":"broken"'),'hidden')
 assert.equal(preview('action=demo&token=secret'),'action=demo&token=***')

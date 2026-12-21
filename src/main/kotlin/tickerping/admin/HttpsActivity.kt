@@ -8,7 +8,7 @@ import java.time.Instant
 
 private val cache = Caffeine.newBuilder().maximumSize(1).expireAfterWrite(Duration.ofMinutes(1))
     .build<Path, Map<String, Any>>()
-private val probes = setOf("env", "vcs", "wordpress", "tools", "system", "router")
+private val probes = setOf("env", "vcs", "wordpress", "tools", "system", "router", "adminScan")
 private fun List<String>.isHttp() = getOrNull(5) == "v2http"
 private fun List<String>.hasDetails() = isHttp() || getOrNull(5) == "v2"
 private val countryPattern = Regex("[A-Z]{2}")
@@ -48,6 +48,8 @@ private fun requestDetails(fields: List<String>, ts: Long, country: String, stat
     val keys = fields.getOrNull(base + 2)
     val category = when {
         status >= 500 -> "server"
+        fields[4] == "adminScan" || (fields[4] == "other" &&
+            path.equals("/static/admin/javascript/hetong.js", ignoreCase = true)) -> "adminScan"
         status == 400 -> "badRequest"
         status == 401 -> "auth"
         status == 403 -> "forbidden"
