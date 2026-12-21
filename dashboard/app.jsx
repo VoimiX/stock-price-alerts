@@ -312,7 +312,7 @@ function RequestLog({rows,server,bans,onBan,busy,message}){
         </div>
         {!server&&message&&<p role="status">{message}</p>}
         {!server&&rows.length>0&&<small>{!bans?'Не удалось проверить блокировки.':
-            'Только IP на этой странице. Защищённые адреса и IPv6 пропускаются. Доступно для бана — '+bans.eligible.length+'.'}</small>}
+            'Доступно для блокировки IP — '+bans.eligible.length}</small>}
         {!rows.length?<p className="quiet">{server?'Ошибок сервера за период нет':'Подозрительных запросов за период нет'}</p>:
         <table className="requests">
             <thead><tr>{cols.map(c=><th key={c}>{c}</th>)}</tr></thead>
