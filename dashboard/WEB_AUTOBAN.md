@@ -17,7 +17,8 @@ Keep the existing rules. Apply the same additions to the live table atomically.
 Install web_autoban.py, web_bans.py and ssh_report.py in /usr/local/lib/tickerping.
 Enable tickerping-web-bans.socket. Install tickerping-web.conf in /etc/fail2ban/filter.d,
 tickerping-permanent.conf in action.d and tickerping-web.local in jail.d.
-Validate with fail2ban-client -t and load with fail2ban-client reload tickerping-web.
+Validate with fail2ban-client -t. On first installation run fail2ban-client reload.
+For later changes to an existing jail run fail2ban-client reload tickerping-web.
 
 The socket writer checks ban-protected.txt again under its lock. Keep administrator
 and management IPs there. Use only a trusted nginx remote_addr, never unverified
