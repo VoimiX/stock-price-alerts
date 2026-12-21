@@ -8,8 +8,8 @@ Before enabling the jail, add these sets inside table inet tickerping_ip_deny
 in /etc/tickerping/ip-deny.nft and the corresponding rules in its inbound chain.
 Keep the existing rules. Apply the same additions to the live table atomically.
 
-    set auto_blocked { type ipv4_addr }
-    set auto_blocked6 { type ipv6_addr }
+    set auto_blocked { type ipv4_addr; }
+    set auto_blocked6 { type ipv6_addr; }
 
     ip saddr @auto_blocked counter drop
     ip6 saddr @auto_blocked6 counter drop
