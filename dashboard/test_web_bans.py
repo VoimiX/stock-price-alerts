@@ -22,14 +22,14 @@ class WebBansTest(unittest.TestCase):
         self.addCleanup(files.stop)
         self.request = dict(client='8.8.4.4', ips=['8.8.8.8', '8.8.8.8', '1.1.1.2',
                             '8.8.4.4', '9.9.9.9', '127.0.0.1', '::1'], selected=[], protected=[])
-        self.before = [ipaddress.ip_network('1.1.1.0/24')]
+        self.before = {ipaddress.ip_network("1.1.1.0/24"): {}}
 
     @patch('web_bans.nft')
     @patch('web_bans.live')
     def test_mixed_page(self, live, nft):
         self.config.write_text(self.original + 'set blocked6 { type ipv6_addr }\n')
         ips = ['8.8.8.8', '2606:4700:4700::1111']
-        live.side_effect = [[], [ipaddress.ip_network(ip) for ip in ips]]
+        live.side_effect = [{}, {ipaddress.ip_network(ip): {} for ip in ips}]
         req = dict(self.request, ips=ips + ['::1', 'fe80::1', '::ffff:8.8.8.8', '2606:4700:4700::2',
                                          '2606:4700:4700::3'], selected=ips, client='2606:4700:4700::2',
                    protected=['2606:4700:4700:0:0:0:0:3'])
@@ -42,6 +42,27 @@ class WebBansTest(unittest.TestCase):
         bans.install([ipaddress.ip_address('2606:4700:4700::4')])
         self.assertIn('2606:4700:4700::1111, 2606:4700:4700::4', self.config.read_text())
 
+    @patch('web_bans.nft')
+    @patch('web_bans.live')
+    def test_auto_separate_from_manual(self, live, nft):
+        self.config.write_text(self.original + 'set auto_blocked { type ipv4_addr }\n'
+                              'set auto_blocked6 { type ipv6_addr }\n')
+        ips = ['8.8.8.8', '2606:4700:4700::1111']
+        entries = []
+        for raw, name, family in zip(ips, ['auto_blocked', 'auto_blocked6'], ['ip', 'ip6']):
+            entries.extend([{'set': {'name': name, 'elem': [raw]}},
+                            {'rule': {'chain': 'inbound', 'expr': [
+                                {'match': {'op': '==', 'left': {'payload': {'protocol': family, 'field': 'saddr'}},
+                                           'right': '@' + name}}, {'counter': {}}, {'drop': None}]}}])
+        after = self.before | bans.full_blocks(entries)
+        live.side_effect = [self.before, after, after]
+        request = dict(self.request, ips=ips + ['1.1.1.1'], automatic=True, selected=ips)
+        self.assertEqual(bans.handle(request)['automatic'], ips)
+        self.assertEqual(bans.handle(dict(request, selected=[]))['automatic'], ips)
+        self.assertIn('auto_blocked6 { 2606:4700:4700::1111 }', nft.call_args.args[0])
+        self.assertIn('auto_blocked { 8.8.8.8 }', nft.call_args.args[0])
+        self.assertIn(self.original, self.config.read_text())
+
     def test_ipv6_report(self):
         entries = [{'set': {'name': 'blocked6', 'elem': ['2001:db8::1']}},
                    {'rule': {'chain': 'inbound', 'expr': [
@@ -52,7 +73,7 @@ class WebBansTest(unittest.TestCase):
     @patch('web_bans.nft')
     @patch('web_bans.live')
     def test_confirm_once_and_verify(self, live, nft):
-        live.side_effect = [self.before, self.before, self.before + [ipaddress.ip_network('8.8.8.8')]]
+        live.side_effect = [self.before, self.before, self.before | {ipaddress.ip_network('8.8.8.8'): {}}]
         self.assertEqual(bans.handle(self.request), dict(blocked=['1.1.1.2'], eligible=['8.8.8.8'], protected=['8.8.4.4', '9.9.9.9']))
         result = bans.handle(dict(self.request, selected=['8.8.8.8']))
         self.assertEqual(result, dict(blocked=['1.1.1.2', '8.8.8.8'], eligible=[], protected=['8.8.4.4', '9.9.9.9']))

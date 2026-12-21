@@ -24,11 +24,13 @@ def live():
     return full_blocks(json.loads(nft('-j', 'list', 'table', 'inet', TABLE))['nftables'])
 
 
-def install(ips):
+def install(ips, automatic=False):
     old = CONFIG.read_bytes()
     new = old.decode()
     commands = []
     for version, name in ((4, 'blocked'), (6, 'blocked6')):
+        if automatic:
+            name = "auto_" + name
         additions = [str(addr) for addr in ips if addr.version == version]
         if not additions:
             continue
@@ -91,14 +93,19 @@ def handle(request):
               and not addr.is_reserved):
             eligible.append(ip)
     if request['selected'] and request['selected'] == eligible:
-        install(list(dict.fromkeys(address(ip) for ip in eligible)))
+        automatic = request.get("automatic") is True
+        install(list(dict.fromkeys(address(ip) for ip in eligible)), automatic)
         networks = live()
         if not all(any(ipaddress.ip_address(ip) in net for net in networks) for ip in eligible):
             raise RuntimeError('unconfirmed firewall update')
         blocked.extend(eligible)
-        print('Blocked via dashboard:', *eligible, file=sys.stderr)
+        print('Automatic web ban:' if automatic else 'Blocked via dashboard:', *eligible, file=sys.stderr)
         eligible = []
-    return dict(blocked=blocked, eligible=eligible, protected=exempt)
+    result = dict(blocked=blocked, eligible=eligible, protected=exempt)
+    auto = [ip for ip in blocked if networks.get(ipaddress.ip_network(ip), {}).get('automatic')]
+    if auto:
+        result['automatic'] = auto
+    return result
 
 
 if __name__ == '__main__':

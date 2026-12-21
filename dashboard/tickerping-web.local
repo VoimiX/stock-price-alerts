@@ -1,0 +1,13 @@
+[tickerping-web]
+enabled = true
+filter = tickerping-web
+backend = polling
+logpath = /var/log/tickerping-https/access.log tail
+usedns = no
+maxretry = 1
+findtime = 60
+bantime = -1
+bantime.increment = false
+ignoreip = 127.0.0.0/8 ::1
+ignorecommand = /usr/bin/python3 -I -B /usr/local/lib/tickerping/web_autoban.py ignore <ip>
+action = tickerping-permanent

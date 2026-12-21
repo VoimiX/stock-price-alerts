@@ -16,7 +16,8 @@ private fun firewall(request: Map<String, Any>): Map<String, List<String>> =
         Channels.newOutputStream(socket).write(json.writeValueAsBytes(request))
         socket.shutdownOutput()
         val result = json.readTree(Channels.newInputStream(socket).readNBytes(2048))
-        listOf("blocked", "eligible", "protected").associateWith { key ->
+        listOf("blocked", "eligible", "protected", "automatic").associateWith { key ->
+            if (key == "automatic" && !result.has(key)) return@associateWith emptyList()
             result.required(key).also { require(it.isArray) }.map { it.asText() }
         }
     }

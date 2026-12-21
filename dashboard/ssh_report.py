@@ -184,6 +184,8 @@ def full_blocks(entries):
             net = ipaddress.ip_network(item)
             label = str(net.network_address) if net.num_addresses == 1 else str(net)
             networks[net] = dict(cidr=label, size=net.num_addresses, packets=packets, allPorts=True)
+            if source in ("@auto_blocked", "@auto_blocked6"):
+                networks[net]["automatic"] = True
     return networks
 
 
@@ -211,6 +213,10 @@ def add_subnets(data, db=None):
             if entry and bits <= net.prefixlen:
                 info['country'] = entry.get('country', {}).get('iso_code', '')
     data['subnets'] = list(networks.values())
+    auto = {net.network_address for net, info in networks.items() if info.get('automatic')}
+    for row in data.get('firewall', {}).get('sources', []) + data['sources']:
+        if ipaddress.ip_address(row['ip']) in auto:
+            row['automatic'] = True
     for row in data.get('firewall', {}).get('sources', []):
         address = ipaddress.ip_address(row['ip'])
         row['allPorts'] = any(info.get('allPorts') and address in net for net, info in networks.items())

@@ -1,6 +1,6 @@
-import {useState,useEffect,useRef,useId} from 'react'
+import {useState,useEffect,useRef,useId,useLayoutEffect} from 'react'
 import {createRoot} from 'react-dom/client'
-import {Shield,Ban,Info,KeyRound,ShieldAlert,Activity,LayoutGrid,Send,Users,Server,RefreshCw,CalendarDays,Bell,TriangleAlert,Inbox,UserPlus,MessageSquare,ArrowUpRight,ChartNoAxesCombined,CheckCircle2,Database,Cpu,MemoryStick,Clock3} from 'lucide-react'
+import {Shield,Bot,Ban,Info,KeyRound,ShieldAlert,Activity,LayoutGrid,Send,Users,Server,RefreshCw,CalendarDays,Bell,TriangleAlert,Inbox,UserPlus,MessageSquare,ArrowUpRight,ChartNoAxesCombined,CheckCircle2,Database,Cpu,MemoryStick,Clock3} from 'lucide-react'
 import History from './History'
 import './app.css'
 
@@ -279,7 +279,10 @@ const vulnerabilityRules=[
         url:'https://www.akamai.com/blog/security-research/cve-2025-29635-mirai-campaign-targets-d-link-devices'}
 ]
 
-function BlockedIcon(){
+function BlockedIcon({automatic}){
+    if(automatic)return <span className="auto-ban"><DetailTip label="Заблокирован автоматически на всех портах">
+        <Bot size={17} aria-hidden="true"/><Ban size={15} aria-hidden="true"/>
+    </DetailTip></span>
     return <span title="Заблокирован на всех портах" role="img" aria-label="Заблокирован на всех портах"><Ban size={15} aria-hidden="true"/></span>
 }
 
@@ -340,7 +343,7 @@ function RequestLog({rows,server,bans,onBan,busy,message}){
                 return <tbody key={key} onKeyDown={e=>{if(e.key==='Escape')open(null)}}>
                     <tr className="request-row" onClick={()=>open(expanded?null:key)}>
                         {[incidentTime(r.ts),<span className="request-ip">{r.ip}
-                            {!server&&(bans?.blocked.includes(r.ip)?<BlockedIcon/>:
+                            {!server&&(bans?.blocked.includes(r.ip)?<BlockedIcon automatic={bans.automatic?.includes(r.ip)}/>:
                                 bans?.protected?.includes(r.ip)&&<DetailTip label="Защищён от блокировки">
                                     <Shield size={16} aria-hidden="true"/>
                                 </DetailTip>)}
@@ -475,9 +478,9 @@ function SshChart({data,title,failed}){
 }
 
 const addressForms = new Intl.PluralRules('ru-RU')
-function BlockTarget({cidr,size}){
+function BlockTarget({cidr,size,automatic}){
     const unit={one:'адрес',few:'адреса',many:'адресов'}[addressForms.select(size)]
-    return <span><bdi>{cidr}</bdi>{size>1&&<small> ({fmt(size)} {unit})</small>}</span>
+    return <span className="request-ip"><bdi>{cidr}</bdi>{automatic&&<BlockedIcon automatic/>}{size>1&&<small> ({fmt(size)} {unit})</small>}</span>
 }
 
 function PermanentBlocks({data}){
@@ -486,7 +489,7 @@ function PermanentBlocks({data}){
         {data.fullRulesUnavailable&&<small role="alert">Нет данных о блокировках на всех портах.</small>}
         {data.sshRulesUnavailable&&<small role="alert">Нет данных о правилах только для SSH.</small>}
         <Table title="Бессрочные блокировки" cols={['Подсеть или IP','Страна','Порты','Отброшено пакетов']}
-            rows={rules.map(n=>[<BlockTarget cidr={n.cidr} size={n.size}/>,<Country code={n.country}/>,n.allPorts?'Все порты':'TCP/22',fmt(n.packets)])}
+            rows={rules.map(n=>[<BlockTarget cidr={n.cidr} size={n.size} automatic={n.automatic}/>,<Country code={n.country}/>,n.allPorts?'Все порты':'TCP/22',fmt(n.packets)])}
             empty={data.subnets==null||data.fullRulesUnavailable||data.sshRulesUnavailable?'Данные nftables неполные':'Бессрочных блокировок нет'}/>
         {!!rules.length&&<small>Пакеты с момента загрузки правила. Прочерк означает, что отдельного счётчика для адреса нет.</small>}
     </div>
@@ -537,7 +540,7 @@ function Firewall({report,error}){
                 </div>
                 {report.fullRulesUnavailable&&<small>Статус блокировки IP на всех портах недоступен.</small>}
                 <Table title="Топ-10 IP по отброшенным пакетам" cols={['IP-адрес','Страна','Отброшено','Последний пакет, МСК']}
-                    rows={sources.map(r=>[<span className="request-ip"><bdi>{r.ip}</bdi>{r.allPorts&&<BlockedIcon/>}</span>,<Country code={r.country}/>,fmt(r.count),r.last?incidentTime(r.last):'—'])}/>
+                    rows={sources.map(r=>[<span className="request-ip"><bdi>{r.ip}</bdi>{r.allPorts&&<BlockedIcon automatic={r.automatic}/>}</span>,<Country code={r.country}/>,fmt(r.count),r.last?incidentTime(r.last):'—'])}/>
                 <small>Последняя запись · {incidentTime(data.latest)} МСК · Геолокация <a href="https://db-ip.com/" target="_blank" rel="noreferrer">DB-IP</a></small>
             </>}
         </div>
@@ -563,6 +566,19 @@ function BanDetail({ban}){
 function DetailTip({label,text,children}){
     const [open,show]=useState(false)
     const id=useId(),target=useRef(null)
+    useLayoutEffect(()=>{
+        if(!open)return
+        const tip=target.current.querySelector('[role=tooltip]')
+        const place=()=>{
+            tip.style.transform=''
+            const {left,right}=tip.getBoundingClientRect()
+            const offset=Math.max(8-left,Math.min(0,document.documentElement.clientWidth-8-right))
+            tip.style.transform='translateX('+offset+'px)'
+        }
+        place()
+        window.addEventListener('resize',place)
+        return ()=>window.removeEventListener('resize',place)
+    },[open])
     useEffect(()=>{
         if(!open)return
         const outside=e=>{if(!target.current?.contains(e.target))show(false)}
@@ -639,7 +655,7 @@ function SshPanel({updated,firewall}){
                 <button key={key} aria-pressed={filter===key} onClick={()=>{choose(key);move(1)}}>{title}</button>)}</div>
             {data.truncated&&<small>Показана часть адресов. Итоги включают все попытки.</small>}
             <Table title="Источники SSH" cols={['IP-адрес','Страна','Отказы','Входы','Последняя попытка, МСК','Блокировка']}
-                rows={sources.slice((current-1)*7,current*7).map(r=>[<bdi>{r.ip}</bdi>,<Country code={r.country}/>,fmt(r.failed),fmt(r.accepted),
+                rows={sources.slice((current-1)*7,current*7).map(r=>[<span className="request-ip"><bdi>{r.ip}</bdi>{r.automatic&&<BlockedIcon automatic/>}</span>,<Country code={r.country}/>,fmt(r.failed),fmt(r.accepted),
                     r.last?incidentTime(r.last):'—',<SshBan row={r} offline={offline}/>])}
                 empty={filter==='blocked'?(offline?'Нет данных Fail2ban':'Нет известных заблокированных IP'):'Нет попыток за этот период'}/>
             {pages>1&&<div className="split"><small>Страница {current} из {pages}</small>
