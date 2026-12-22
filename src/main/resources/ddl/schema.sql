@@ -174,3 +174,9 @@ create table if not exists api_latency (
     requests bigint not null,
     primary key (ts, ms)
 );
+
+create table if not exists network_hourly (
+    ts bigint primary key check (ts % 3600 = 0),
+    metrics jsonb not null,
+    sampled_at bigint not null
+);

@@ -8,7 +8,7 @@ const stamp=(ts,day=false,clock=true)=>new Date(ts*1000).toLocaleString('ru-RU',
     ...(clock?{hour:'2-digit',minute:'2-digit'}:{})
 })
 
-function Trend({rows,title,unit,series,percent=false,detail,children}){
+export function Trend({rows,title,unit,series,percent=false,detail,children}){
     const [cursor,setCursor]=useState(null)
     const keys=Object.keys(series)
     const values=rows.flatMap(row=>keys.map(k=>row[k])).filter(Number.isFinite)

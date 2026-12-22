@@ -17,6 +17,29 @@ import tickerping.persistence.change
 import tickerping.persistence.transaction
 
 class DashboardTest : PostgresTest() {
+    @Test fun trafficUsesMoscowDaysAndLeavesGapsEmpty() {
+        val midnight = java.time.Instant.parse("2026-12-21T21:00:00Z").epochSecond
+        transaction {
+            change("delete from network_hourly")
+            change("""insert into network_hourly values
+                (?, '{"rx":30,"country_RU":1}', ?),
+                (?, '{"rx":20,"country_RU":3}', ?),
+                (?, '{"rx":10,"country_US":2}', ?)""",
+                midnight - 3600, midnight, midnight, midnight, midnight + 3600, midnight + 3900)
+        }
+        fun report(period: String) = json.valueToTree<com.fasterxml.jackson.databind.JsonNode>(
+            tickerping.admin.networkHistory(period, midnight + 4200))
+        val days = report("7d")
+        assertEquals(7, days["points"].size())
+        assertFalse(days["points"][4].has("rx"))
+        assertEquals(30, days["points"][5]["rx"].asInt())
+        assertEquals(30, days["points"][6]["rx"].asInt())
+        assertEquals(4, days["countries"]["RU"].asInt())
+        assertEquals(20, report("24h")["points"][23]["rx"].asInt())
+        assertEquals(30, report("30d")["points"].size())
+        assertNull(tickerping.admin.networkHistory("bogus"))
+    }
+
     @Test fun loginBudgetOnlyChargesFailures() {
         val budget = tickerping.admin.LoginBudget()
         val now = System.nanoTime()

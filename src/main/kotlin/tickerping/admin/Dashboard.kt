@@ -176,6 +176,8 @@ internal fun registerDashboard(server: HttpServer, admin: AdminConfig) {
                         activityPage(query) ?: return@use status(400)
                     else if (query?.startsWith("history=") == true)
                         tickerping.health.metricHistory(query.substringAfter('=')) ?: return@use status(400)
+                    else if (query?.startsWith("traffic=") == true)
+                        networkHistory(query.substringAfter('=')) ?: return@use status(400)
                     else dashboardData()
                     json.writeValueAsBytes(data)
                 } catch (e: Exception) {

@@ -1,0 +1,19 @@
+[Unit]
+Description=Aggregate TickerPing network statistics
+After=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/tickerping/traffic.py
+StateDirectory=tickerping-traffic
+StateDirectoryMode=0700
+Environment=TRAFFIC_INTERFACE=ens3
+Environment=LC_ALL=C
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+RestrictAddressFamilies=AF_UNIX
+UMask=0077
+TimeoutStartSec=120
+Nice=15

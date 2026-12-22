@@ -1,7 +1,7 @@
 import {useState,useEffect,useRef,useId,useLayoutEffect} from 'react'
 import {createRoot} from 'react-dom/client'
 import {Shield,Bot,Ban,Info,KeyRound,ShieldAlert,Activity,LayoutGrid,Send,Users,Server,RefreshCw,CalendarDays,Bell,TriangleAlert,Inbox,UserPlus,MessageSquare,ArrowUpRight,ChartNoAxesCombined,CheckCircle2,Database,Cpu,MemoryStick,Clock3} from 'lucide-react'
-import History from './History'
+import History,{Trend} from './History'
 import './app.css'
 
 const tabs = [['Обзор',LayoutGrid],['Сообщения',Send],['Аудитория',Users],['Система',Server],['Gateway',Activity],['Безопасность',ShieldAlert]]
@@ -247,7 +247,7 @@ function LoginFailures({updated}){
 
 const sections=['','messages','users','system','gateway','security']
 const reportTabs=['#ssh','#firewall','#blocks']
-const currentTab=()=>location.hash==='#logins'||reportTabs.includes(location.hash)?5:Math.max(0,sections.indexOf(location.hash.slice(1)))
+const currentTab=()=>['#logins','#traffic'].includes(location.hash)||reportTabs.includes(location.hash)?5:Math.max(0,sections.indexOf(location.hash.slice(1)))
 const reasons={adminScan:'Сканирование админок',http:'Запрос по HTTP',router:'Панели роутеров',auth:'Неудачная авторизация',forbidden:'Доступ запрещён',server:'Ошибка сервера',badRequest:'Некорректный запрос',env:'Файлы .env',vcs:'Файлы репозитория',wordpress:'WordPress',tools:'Служебные панели',system:'Системные файлы',rate:'Превышение лимита'}
 const hourLabel=t=>time(t*1000).slice(0,5)
 
@@ -381,6 +381,80 @@ function CountryShares({countries,total}){
             </div>
         })}
     </article>
+}
+
+const netTime=(ts,hourly=true)=>new Date(ts*1000).toLocaleString('ru-RU',{
+    timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',
+    ...(hourly?{hour:'2-digit',minute:'2-digit'}:{})
+})
+const netSize=n=>n==null?'—':n>=1e9?fmt(+(n/1e9).toFixed(2))+' ГБ':fmt(+(n/1e6).toFixed(1))+' МБ'
+function NetworkTraffic({updated}){
+    const [range,pick]=useState('7d')
+    const [data,setData]=useState(null)
+    const [error,setError]=useState(false)
+    const [page,setPage]=useState(0)
+    useEffect(()=>{
+        const controller=new AbortController()
+        fetch('/admin/api/stats?traffic='+range,{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)])})
+            .then(r=>{if(!r.ok)throw Error();return r.json()})
+            .then(d=>{if(!controller.signal.aborted){setData(d);setError(false)}})
+            .catch(()=>{if(!controller.signal.aborted)setError(true)})
+        return ()=>controller.abort()
+    },[range,updated])
+    const hourly=range==='24h'
+    const rows=(data?.points||[]).map(r=>({...r,
+        incoming:r.rx==null?null:r.rx/1e6,outgoing:r.tx==null?null:r.tx/1e6,
+        requests:r.http==null&&r.https==null&&r.legacy==null?null:(r.http||0)+(r.https||0)+(r.legacy||0)
+    }))
+    const sum=k=>rows.reduce((n,r)=>r[k]==null?n:(n??0)+r[k],null)
+    const countries=Object.entries(data?.countries||{}).map(([country,count])=>({country,count})).sort((a,b)=>b.count-a.count)
+    const total=countries.reduce((n,c)=>n+c.count,0)
+    const coverage=data&&Math.min(100,Math.round((sum('sampleSeconds')||0)*100/(data.until-data.from)))
+    return <section className="network history">
+        <div className="split"><h2>Сетевой трафик</h2><div className="range">
+            {Object.entries({'24h':'24 ч','7d':'7 дней','30d':'30 дней'}).map(([key,title])=>
+                <button key={key} aria-pressed={key===range} onClick={()=>{
+                    if(range!==key){pick(key);setPage(0);setData(null);setError(false)}
+                }}>{title}</button>)}
+        </div></div>
+        {error&&<small role="alert">Не удалось обновить сетевую статистику.</small>}
+        {!data&&!error&&<small>Загрузка…</small>}
+        {data&&!data.updated&&<article>Пока нет данных за этот период.</article>}
+        {!!data?.updated&&<>
+            <small>{netTime(data.from)} — {netTime(data.until)} МСК · {hourly?'24 завершённых часа':'сегодняшний день неполный'} · замеры сети за {coverage}% периода</small>
+            {Date.now()/1000-data.updated>900&&<small role="alert">Сбор задерживается. Последние данные за {netTime(data.updated)} МСК.</small>}
+            <div className="cards">
+                <Card icon={Inbox} label="Входящий" value={netSize(sum('rx'))} note="Весь интерфейс VDS"/>
+                <Card icon={Send} label="Исходящий" color="green" value={netSize(sum('tx'))} note="Весь интерфейс VDS"/>
+                <Card icon={Activity} label="Веб-запросы" color="violet" value={sum('requests')} note={'Подозрительные · '+fmt(sum('suspicious'))}/>
+                <Card icon={ShieldAlert} label="Отказы SSH" color="amber" value={sum('failed')} note={'Входы · '+fmt(sum('accepted'))}/>
+            </div>
+            <div className="pair" key={range}>
+                <Trend rows={rows} title="Трафик VDS" unit="МБ" series={{incoming:'Входящий',outgoing:'Исходящий'}}/>
+                <Trend rows={rows} title="Веб-запросы" unit="шт." series={{http:'HTTP',https:'HTTPS',suspicious:'Подозрительные'}}/>
+                <Trend rows={rows} title="Входы по SSH" unit="попытки" series={{accepted:'Успешные',failed:'Отказы'}}/>
+                <Trend rows={rows} title="Отброшено файрволом" unit="пакеты" series={{drops:'В журнале'}}/>
+                <Trend rows={rows} title="Блокировки Fail2ban" unit="срабатывания" series={{webBans:'Веб',sshBans:'SSH'}}/>
+                <Trend rows={rows} title="Ошибки сервера" unit="ответы 5xx" series={{errors:'HTTP(S)'}}/>
+            </div>
+            <div className="logins">
+                <small>География веб-запросов · {fmt(total)} в журнале с разбивкой по странам</small>
+                <CountryShares countries={countries.slice(0,10)} total={total}/>
+            </div>
+            <small>Страны определены по веб-запросам с GeoIP. Внутренние проверки с localhost исключены. Файрвол записывает только часть пакетов. Один IP может вызвать несколько блокировок.</small>
+            <div className="split"><small>МСК · прочерк означает отсутствие данных</small>
+                {rows.length>7&&<div className="range">
+                    <button disabled={!page} onClick={()=>setPage(page-1)}>Назад</button>
+                    <small>{page+1} из {Math.ceil(rows.length/7)}</small>
+                    <button disabled={(page+1)*7>=rows.length} onClick={()=>setPage(page+1)}>Далее</button>
+                </div>}
+            </div>
+            <Table title={hourly?'По часам':'По дням'} cols={[hourly?'Начало часа':'Дата','Входящий','Исходящий','Веб','Подозрит.','Отказы SSH','Пакеты¹','Баны веб','Баны SSH']}
+                rows={rows.slice().reverse().slice(page*7,page*7+7).map(r=>[netTime(r.ts,hourly),netSize(r.rx),netSize(r.tx),
+                    ...[r.requests,r.suspicious,r.failed,r.drops,r.webBans,r.sshBans].map(fmt)])}/>
+            <small>¹ Отброшенные пакеты по журналу NFLOG. Ранние записи nginx без разделения по протоколам включены только в общее число веб-запросов.</small>
+        </>}
+    </section>
 }
 
 function Security({updated}){
@@ -729,9 +803,10 @@ function App(){
                 <button aria-pressed={securityTab==='#logins'} onClick={()=>{location.hash='logins'}}>Неудачные входы</button>
                 <button aria-pressed={securityTab==='#ssh'} onClick={()=>{location.hash='ssh'}}>Безопасность SSH</button>
                 <button aria-pressed={securityTab==='#firewall'} onClick={()=>{location.hash='firewall'}}>Файрвол</button>
+                <button aria-pressed={securityTab==='#traffic'} onClick={()=>{location.hash='traffic'}}>Сетевой трафик</button>
                 <button aria-pressed={securityTab==='#blocks'} onClick={()=>{location.hash='blocks'}}>Блокировки</button>
             </div>
-            {reportTabs.includes(securityTab)?<SecurityReport tab={securityTab} updated={data?.health.time}/>:securityTab==='#logins'?<LoginFailures updated={data?.health.time}/>:<Security updated={data?.health.time}/>}
+            {securityTab==='#traffic'?<NetworkTraffic updated={data?.health.time}/>:reportTabs.includes(securityTab)?<SecurityReport tab={securityTab} updated={data?.health.time}/>:securityTab==='#logins'?<LoginFailures updated={data?.health.time}/>:<Security updated={data?.health.time}/>}
         </section>:data&&<Page key={tab} data={data} tab={tab} days={days} go={go}/>}
         <footer><span>TickerPing · Telegram</span>Автообновление раз в минуту</footer></main></>
 }

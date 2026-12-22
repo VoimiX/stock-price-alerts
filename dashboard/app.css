@@ -141,6 +141,15 @@ footer{padding:22px 0 34px;font-size:12px}
 @media(max-width:460px){nav button{font-size:10px;padding-inline:0}.history .range button{padding:7px}.gateway .label{font-size:12px}}
 
 .history .trend:last-child{grid-column:1/-1}
+.network .cards{grid-template-columns:repeat(4,minmax(0,1fr))}
+.network strong{font-size:clamp(20px,2.4vw,30px);overflow-wrap:anywhere}
+.network.history .trend:last-child{grid-column:auto}
+.network .logins article{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:32px}
+.network .logins h2{grid-column:1/-1}
+@media(max-width:740px){.network .logins article{grid-template-columns:1fr}}
+.network .country{display:inline-flex;align-items:center;gap:8px}
+.network td,.network th{font-size:13px;padding-inline:5px}
+@media(max-width:960px){.network .cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .security-menu{justify-self:start;flex-wrap:wrap;max-width:100%}
 .ssh .pair{margin:0;min-width:0}
 .ssh .ssh-ok i:last-child{background:#008677}
