@@ -9,7 +9,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ssh_report import full_blocks
+from ssh_report import BAN_REASONS, ban_reasons, full_blocks
 
 CONFIG = Path('/etc/tickerping/ip-deny.nft')
 ALLOW = Path('/etc/tickerping/ban-protected.txt')
@@ -24,7 +24,7 @@ def live():
     return full_blocks(json.loads(nft('-j', 'list', 'table', 'inet', TABLE))['nftables'])
 
 
-def install(ips, automatic=False):
+def install(ips, automatic=False, reason=''):
     old = CONFIG.read_bytes()
     new = old.decode()
     commands = []
@@ -44,6 +44,13 @@ def install(ips, automatic=False):
             name, version, ', '.join(merged))
         new = new[:match.start()] + block + new[match.end():]
         commands.append('add element inet %s %s { %s }' % (TABLE, name, ', '.join(additions)))
+
+    if automatic:
+        # Keep the reason in the same atomic update and rollback as the set.
+        for ip in ips:
+            new = re.sub(r'(?m)^# tp-ban ' + re.escape(str(ip)) + r' [a-zA-Z]+\n?', '', new)
+            if reason in BAN_REASONS:
+                new = new.rstrip() + f'\n# tp-ban {ip} {reason}\n'
 
     def replace(data):
         with tempfile.NamedTemporaryFile(dir=CONFIG.parent, delete=False) as tmp:
@@ -94,7 +101,7 @@ def handle(request):
             eligible.append(ip)
     if request['selected'] and request['selected'] == eligible:
         automatic = request.get("automatic") is True
-        install(list(dict.fromkeys(address(ip) for ip in eligible)), automatic)
+        install(list(dict.fromkeys(address(ip) for ip in eligible)), automatic, request.get('reason', ''))
         networks = live()
         if not all(any(ipaddress.ip_address(ip) in net for net in networks) for ip in eligible):
             raise RuntimeError('unconfirmed firewall update')
@@ -105,6 +112,8 @@ def handle(request):
     auto = [ip for ip in blocked if networks.get(ipaddress.ip_network(ip), {}).get('automatic')]
     if auto:
         result['automatic'] = auto
+        reasons = ban_reasons(CONFIG)
+        result['automaticReasons'] = [reasons.get(str(address(ip)), '') for ip in auto]
     return result
 
 

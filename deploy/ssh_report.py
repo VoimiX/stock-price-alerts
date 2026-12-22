@@ -189,6 +189,23 @@ def full_blocks(entries):
     return networks
 
 
+BAN_REASONS = {'router', 'env', 'adminScan', 'vulnerability', 'vcs', 'wordpress', 'ports'}
+
+
+def ban_reasons(path):
+    try:
+        lines = path.read_text().splitlines()
+    except OSError:
+        return {}
+    result = {}
+    for line in lines:
+        if line.startswith('# tp-ban '):
+            fields = line.split()
+            if len(fields) == 4 and fields[3] in BAN_REASONS:
+                result[fields[2]] = fields[3]
+    return result
+
+
 def add_subnets(data, db=None):
     networks = {}
     errors = (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError)
@@ -207,6 +224,10 @@ def add_subnets(data, db=None):
         if data.get('sshRulesUnavailable'):
             data['subnets'] = None
             return
+    reasons = ban_reasons(Path('/etc/tickerping/ip-deny.nft'))
+    for info in networks.values():
+        if info.get('automatic') and info['cidr'] in reasons:
+            info['banReason'] = reasons[info['cidr']]
     if db:
         for net, info in networks.items():
             entry, bits = db.get_with_prefix_len(str(net.network_address))
@@ -217,6 +238,9 @@ def add_subnets(data, db=None):
     for row in data.get('firewall', {}).get('sources', []) + data['sources']:
         if ipaddress.ip_address(row['ip']) in auto:
             row['automatic'] = True
+            raw = str(ipaddress.ip_address(row['ip']))
+            if raw in reasons:
+                row['banReason'] = reasons[raw]
     for row in data.get('firewall', {}).get('sources', []):
         address = ipaddress.ip_address(row['ip'])
         row['allPorts'] = any(info.get('allPorts') and address in net for net, info in networks.items())
@@ -344,6 +368,16 @@ def main():
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         print('Firewall summary unavailable', type(error).__name__)
     add_subnets(data, db)
+    if not data.get('fullRulesUnavailable'):
+        try:
+            # Python isolated mode excludes the script directory.
+            import sys
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            import web_rules
+            active = {r['cidr'] for r in data['subnets'] if r.get('automatic') and r.get('banReason') != 'ports'}
+            data['webRules'] = web_rules.report(active, web_rules.tickets())
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+            print('Web rule statistics unavailable', type(error).__name__)
     path = Path('/run/tickerping-ssh/report.json')
     tmp = path.with_suffix('.tmp')
     # The dashboard API reads at most 256 KiB. Preserve totals if rows need trimming.

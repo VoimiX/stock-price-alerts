@@ -33,9 +33,9 @@ def protected(addr):
     return False
 
 
-def block(addr):
+def block(addr, reason=''):
     ip = str(addr)
-    request = dict(automatic=True, client='127.0.0.1', ips=[ip], protected=[], selected=[ip])
+    request = dict(automatic=True, reason=reason, client='127.0.0.1', ips=[ip], protected=[], selected=[ip])
     with socket.socket(socket.AF_UNIX) as sock:
         sock.settimeout(10)
         sock.connect('/run/tickerping-web-bans.sock')
@@ -48,11 +48,11 @@ def block(addr):
 
 
 if __name__ == '__main__':
-    mode, raw = sys.argv[1:]
+    mode, raw, *reason = sys.argv[1:]
     address = ipaddress.ip_address(raw)
     if mode == 'ignore':
         sys.exit(0 if protected(address) else 1)
     if mode != 'ban':
         sys.exit(2)
     if not protected(address):
-        block(address)
+        block(address, reason[0] if reason else '')

@@ -56,9 +56,11 @@ class WebBansTest(unittest.TestCase):
                                            'right': '@' + name}}, {'counter': {}}, {'drop': None}]}}])
         after = self.before | bans.full_blocks(entries)
         live.side_effect = [self.before, after, after]
-        request = dict(self.request, ips=ips + ['1.1.1.1'], automatic=True, selected=ips)
+        request = dict(self.request, ips=ips + ['1.1.1.1'], automatic=True, selected=ips, reason='ports')
         self.assertEqual(bans.handle(request)['automatic'], ips)
-        self.assertEqual(bans.handle(dict(request, selected=[]))['automatic'], ips)
+        reply = bans.handle(dict(request, reason='env', selected=[]))
+        self.assertEqual(reply['automatic'], ips)
+        self.assertEqual(reply['automaticReasons'], ['ports', 'ports'])
         self.assertIn('auto_blocked6 { 2606:4700:4700::1111 }', nft.call_args.args[0])
         self.assertIn('auto_blocked { 8.8.8.8 }', nft.call_args.args[0])
         self.assertIn(self.original, self.config.read_text())

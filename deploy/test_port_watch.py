@@ -22,4 +22,4 @@ class PortWatchTest(unittest.TestCase):
     def test_exclusions(self, block, *_):
         watch.enforce({ipaddress.ip_address(raw): set(range(5)) for raw in
                        ('192.0.2.2', '2001:db8::1', '198.51.100.1', '203.0.113.1')})
-        block.assert_called_once_with(ipaddress.ip_address('203.0.113.1'))
+        block.assert_called_once_with(ipaddress.ip_address('203.0.113.1'), 'ports')

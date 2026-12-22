@@ -8,7 +8,7 @@ import java.time.Instant
 
 private val cache = Caffeine.newBuilder().maximumSize(1).expireAfterWrite(Duration.ofMinutes(1))
     .build<Path, Map<String, Any>>()
-private val probes = setOf("env", "vcs", "wordpress", "tools", "system", "router", "adminScan")
+private val probes = setOf("env", "vcs", "wordpress", "tools", "system", "router", "adminScan", "vulnerability")
 private fun List<String>.isHttp() = getOrNull(5) == "v2http"
 private fun List<String>.hasDetails() = isHttp() || getOrNull(5) == "v2"
 private val countryPattern = Regex("[A-Z]{2}")

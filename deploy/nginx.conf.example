@@ -3,7 +3,7 @@ geoip2 /var/lib/tickerping-geo/country.mmdb {
     $tp_country country iso_code;
 }
 map "$request_method:$request_uri" $tp_route {
-    ~^POST:/GponForm/diag_Form(?:\?|$) router;
+    ~^POST:/(?:GponForm/diag_Form|goform/set_prohibiting)(?:\?|$) vulnerability;
     default $tp_uri_route;
 }
 map $uri $tp_uri_route {
@@ -15,7 +15,8 @@ map $uri $tp_uri_route {
     ~*(^|/)boaform(/|$) router;
     ~*(^|/)(wp-|wordpress|xmlrpc\.php) wordpress;
     ~*^/cgi-bin/luci(?:/|$) router;
-    ~*^/(?:phpmyadmin|manager/(?:html|text|status|jmxproxy)|actuator)(?:/|$) adminScan;
+    ~*^/(?:cgi-bin/home\.tcl|version|api|sitecore/login|openapi\.json|weblogin\.cgi)/?$ adminScan;
+    ~*^/(?:hudson|jenkins|phpmyadmin|manager/(?:html|text|status|jmxproxy)|actuator)(?:/|$) adminScan;
     ~*(^|/)(phpmyadmin|adminer|phpinfo|actuator|cgi-bin|vendor/phpunit) tools;
     ~*(^|/)(etc/passwd|etc/shadow|proc/self|\.ssh/) system;
     ~^/admin(/|$) admin;
@@ -56,7 +57,7 @@ map "$tp_route:$status:$tp_auth" $tp_record {
     default 0;
     ~:401:0$ 0;
     ~:(400|401|403|429|5[0-9][0-9]): 1;
-    ~^(env|vcs|wordpress|tools|system|router|adminScan): 1;
+    ~^(env|vcs|wordpress|tools|system|router|adminScan|vulnerability): 1;
 }
 map $tp_record $tp_detail {
     default "";

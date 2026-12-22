@@ -12,7 +12,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 HOUR = 3600
-PROBES = {'env', 'vcs', 'wordpress', 'tools', 'system', 'router', 'adminScan'}
+PROBES = {'env', 'vcs', 'wordpress', 'tools', 'system', 'router', 'adminScan', 'vulnerability'}
 SSH = re.compile(r'^(Accepted|Failed) \S+ for .*? from \S+ port \d+')
 BAN = re.compile(r'^(.{19}).*\[(sshd|sshd-slow|tickerping-web)\] Ban \S+')
 STAMP = Path('/var/lib/tickerping-traffic/last')

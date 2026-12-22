@@ -80,7 +80,7 @@ def plan(interface, trusted, config=ETC):
             files[path] = body
     for name in ['port-watch.nft', 'input.nft', 'https.logrotate']:
         files[config / name] = (BASE / name).read_text().replace('ens3', interface)
-    for name in ['web_autoban', 'web_bans', 'port_watch', 'ssh_report', 'firewall_log', 'nginx_reasons']:
+    for name in ['web_autoban', 'web_bans', 'port_watch', 'ssh_report', 'web_rules', 'firewall_log', 'nginx_reasons']:
         files[Path('/usr/local/lib/tickerping') / (name + '.py')] = (BASE / (name + '.py')).read_text()
     for path in BASE.glob('tickerping-*'):
         if path.suffix in ('.service', '.timer', '.socket') and not path.name.startswith('tickerping-traffic'):

@@ -248,7 +248,7 @@ function LoginFailures({updated}){
 const sections=['','messages','users','system','gateway','security']
 const reportTabs=['#ssh','#firewall','#blocks']
 const currentTab=()=>['#logins','#traffic'].includes(location.hash)||reportTabs.includes(location.hash)?5:Math.max(0,sections.indexOf(location.hash.slice(1)))
-const reasons={adminScan:'Сканирование админок',http:'Запрос по HTTP',router:'Панели роутеров',auth:'Неудачная авторизация',forbidden:'Доступ запрещён',server:'Ошибка сервера',badRequest:'Некорректный запрос',env:'Файлы .env',vcs:'Файлы репозитория',wordpress:'WordPress',tools:'Служебные панели',system:'Системные файлы',rate:'Превышение лимита'}
+const reasons={vulnerability:'Уязвимость',adminScan:'Сканирование админок',http:'Запрос по HTTP',router:'Панели роутеров',auth:'Неудачная авторизация',forbidden:'Доступ запрещён',server:'Ошибка сервера',badRequest:'Некорректный запрос',env:'Файлы .env',vcs:'Поиск файлов VCS (Git, SVN, etc.)',wordpress:'WordPress',tools:'Служебные панели',system:'Системные файлы',rate:'Превышение лимита'}
 const hourLabel=t=>time(t*1000).slice(0,5)
 
 function Traffic({data}){
@@ -282,8 +282,19 @@ const vulnerabilityRules=[
         url:'https://www.akamai.com/blog/security-research/cve-2025-29635-mirai-campaign-targets-d-link-devices'}
 ]
 
-function BlockedIcon({automatic}){
-    if(automatic)return <span className="auto-ban"><DetailTip label="Заблокирован автоматически на всех портах">
+const banReasons={
+    ports:'Сканирование портов — 5 портов за сутки',
+    env:'Поиск конфигурационных файлов',
+    wordpress:'Поиск конфигурационных файлов',
+    router:'Сканирование панелей роутеров',
+    adminScan:'Сканирование админок',
+    vulnerability:'Попытка эксплуатации уязвимости',
+    vcs:reasons.vcs
+}
+
+function BlockedIcon({automatic,reason}){
+    const cause=banReasons[reason]
+    if(automatic)return <span className="auto-ban"><DetailTip label={'Заблокирован автоматически на всех портах'+(cause?' · '+cause:'')}>
         <Bot size={17} aria-hidden="true"/><Ban size={15} aria-hidden="true"/>
     </DetailTip></span>
     return <span title="Заблокирован на всех портах" role="img" aria-label="Заблокирован на всех портах"><Ban size={15} aria-hidden="true"/></span>
@@ -346,7 +357,7 @@ function RequestLog({rows,server,bans,onBan,busy,message}){
                 return <tbody key={key} onKeyDown={e=>{if(e.key==='Escape')open(null)}}>
                     <tr className="request-row" onClick={()=>open(expanded?null:key)}>
                         {[incidentTime(r.ts),<span className="request-ip">{r.ip}
-                            {!server&&(bans?.blocked.includes(r.ip)?<BlockedIcon automatic={bans.automatic?.includes(r.ip)}/>:
+                            {!server&&(bans?.blocked.includes(r.ip)?<BlockedIcon automatic={bans.automatic?.includes(r.ip)} reason={bans.automaticReasons?.[bans.automatic?.indexOf(r.ip)]}/>:
                                 bans?.protected?.includes(r.ip)&&<DetailTip label="Защищён от блокировки">
                                     <Shield size={16} aria-hidden="true"/>
                                 </DetailTip>)}
@@ -555,12 +566,36 @@ function SshChart({data,title,failed}){
 }
 
 const addressForms = new Intl.PluralRules('ru-RU')
-function BlockTarget({cidr,size,automatic}){
+function BlockTarget({cidr,size,automatic,banReason}){
     const unit={one:'адрес',few:'адреса',many:'адресов'}[addressForms.select(size)]
-    return <span className="request-ip"><bdi>{cidr}</bdi>{automatic&&<BlockedIcon automatic/>}{size>1&&<small> ({fmt(size)} {unit})</small>}</span>
+    return <span className="request-ip"><bdi>{cidr}</bdi>{automatic&&<BlockedIcon automatic reason={banReason}/>}{size>1&&<small> ({fmt(size)} {unit})</small>}</span>
 }
 
 const blocksPerPage=15
+function WebRuleStats({stats}){
+    const [all,showAll]=useState(false)
+    if(!stats?.rows)return <small role="alert">Статистика автобанов HTTP(S) недоступна</small>
+    const rows=[...stats.rows].sort((a,b)=>b.ips-a.ips||b.hits-a.hits)
+    const active=rows.filter(r=>r.hits||r.ips)
+    const visible=all||!active.length?rows:active
+    return <div className="logins web-rules">
+        <div className="split">
+            <strong>HTTP(S) · {fmt(stats.total)} IP под автобаном</strong>
+            <div className="range">
+                <button aria-pressed={!all&&!!active.length} disabled={!active.length} onClick={()=>showAll(false)}>Сработали · {active.length}</button>
+                <button aria-pressed={all||!active.length} onClick={()=>showAll(true)}>Все · {rows.length}</button>
+            </div>
+        </div>
+        <Table title="Автобаны по правилам HTTP(S)"
+            cols={['Правило','Срабатывания','Заблокировано IP','Последнее, МСК']}
+            rows={visible.map(r=>[<bdi>{r.rule}</bdi>,fmt(r.hits),fmt(r.ips),r.last?incidentTime(r.last):'—'])}/>
+        <small>Срабатывания — запросы из журнала, совпавшие с правилами{stats.since?' с '+incidentTime(stats.since)+' МСК':''}, включая повторы и запросы до включения автобана.
+            Каждый заблокированный IP учтён один раз по причине бана.
+            {stats.restored>0&&' Баны при повторной проверке журнала · '+fmt(stats.restored)+'.'}</small>
+        {stats.unknown>0&&<small role="alert">Без установленного правила · {fmt(stats.unknown)} IP</small>}
+    </div>
+}
+
 function PermanentBlocks({data}){
     const rules=data.subnets||[]
     const [page,setPage]=useState(1)
@@ -589,7 +624,7 @@ function PermanentBlocks({data}){
         {data.sshRulesUnavailable&&<small role="alert">Нет данных о правилах только для SSH.</small>}
         {pager}
         <Table key={current} title="Бессрочные блокировки" cols={['Подсеть или IP','Страна','Порты','Отброшено пакетов']}
-            rows={visible.map(n=>[<BlockTarget cidr={n.cidr} size={n.size} automatic={n.automatic}/>,<Country code={n.country}/>,n.allPorts?'Все порты':'TCP/22',fmt(n.packets)])}
+            rows={visible.map(n=>[<BlockTarget cidr={n.cidr} size={n.size} automatic={n.automatic} banReason={n.banReason}/>,<Country code={n.country}/>,n.allPorts?'Все порты':'TCP/22',fmt(n.packets)])}
             empty={data.subnets==null||data.fullRulesUnavailable||data.sshRulesUnavailable?'Данные nftables неполные':'Бессрочных блокировок нет'}/>
         {pager}
         {!!rules.length&&<small>Пакеты с момента загрузки правила. Прочерк означает, что отдельного счётчика для адреса нет.</small>}
@@ -640,7 +675,7 @@ function Firewall({report,error}){
                 </div>
                 {report.fullRulesUnavailable&&<small>Статус блокировки IP на всех портах недоступен.</small>}
                 <Table title="Топ-10 IP по отброшенным пакетам" cols={['IP-адрес','Страна','Отброшено','Последний пакет, МСК']}
-                    rows={sources.map(r=>[<span className="request-ip"><bdi>{r.ip}</bdi>{r.allPorts&&<BlockedIcon automatic={r.automatic}/>}</span>,<Country code={r.country}/>,fmt(r.count),r.last?incidentTime(r.last):'—'])}/>
+                    rows={sources.map(r=>[<span className="request-ip"><bdi>{r.ip}</bdi>{r.allPorts&&<BlockedIcon automatic={r.automatic} reason={r.banReason}/>}</span>,<Country code={r.country}/>,fmt(r.count),r.last?incidentTime(r.last):'—'])}/>
                 <small>Последняя запись · {incidentTime(data.latest)} МСК · Геолокация <a href="https://db-ip.com/" target="_blank" rel="noreferrer">DB-IP</a></small>
             </>}
         </div>
@@ -727,6 +762,7 @@ function SecurityReport({updated,tab}){
     if(tab==='#blocks')return <section className="ssh">
         <small>Данные на {incidentTime(data.asOf)} МСК · Сбор раз в 2 минуты</small>
         {(error||Date.now()/1000-data.asOf>300)&&<div role="alert">Сводка устарела. Показаны последние доступные данные.</div>}
+        <WebRuleStats stats={data.webRules}/>
         <PermanentBlocks data={data}/>
     </section>
     if(tab==='#firewall')return <Firewall report={data} error={error}/>
@@ -759,7 +795,7 @@ function SecurityReport({updated,tab}){
                 <button key={key} aria-pressed={filter===key} onClick={()=>{choose(key);move(1)}}>{title}</button>)}</div>
             {data.truncated&&<small>Показана часть адресов. Итоги включают все попытки.</small>}
             <Table title="Источники SSH" cols={['IP-адрес','Страна','Отказы','Входы','Последняя попытка, МСК','Блокировка']}
-                rows={sources.slice((current-1)*7,current*7).map(r=>[<span className="request-ip"><bdi>{r.ip}</bdi>{r.automatic&&<BlockedIcon automatic/>}</span>,<Country code={r.country}/>,fmt(r.failed),fmt(r.accepted),
+                rows={sources.slice((current-1)*7,current*7).map(r=>[<span className="request-ip"><bdi>{r.ip}</bdi>{r.automatic&&<BlockedIcon automatic reason={r.banReason}/>}</span>,<Country code={r.country}/>,fmt(r.failed),fmt(r.accepted),
                     r.last?incidentTime(r.last):'—',<SshBan row={r} offline={offline}/>])}
                 empty={filter==='blocked'?(offline?'Нет данных Fail2ban':'Нет известных заблокированных IP'):'Нет попыток за этот период'}/>
             {pages>1&&<div className="split"><small>Страница {current} из {pages}</small>

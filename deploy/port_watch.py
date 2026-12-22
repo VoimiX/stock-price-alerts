@@ -48,7 +48,7 @@ def enforce(matches):
     for addr, ports in pending.items():
         if addr in trusted or web_autoban.protected(addr):
             continue
-        web_autoban.block(addr)
+        web_autoban.block(addr, 'ports')
         if any(addr in net for net in web_bans.live()):
             print('Port scan autoban', addr, 'distinct:', len(ports), 'ports:', sorted(ports)[:5])
 

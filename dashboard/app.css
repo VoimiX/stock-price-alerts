@@ -234,3 +234,11 @@ footer{padding:22px 0 34px;font-size:12px}
 .request-ip .ban-detail{display:inline-block;vertical-align:middle}
 .request-ip .ban-trigger{min-height:28px;width:28px;text-align:center}
 .request-ip .ban-trigger svg{color:#1768cc;fill:#e2efff}
+.web-rules .split{flex-wrap:wrap;gap:10px}
+.web-rules .range{max-width:100%}
+.web-rules td:first-child{overflow-wrap:anywhere}
+@media(max-width:740px){
+    .web-rules td{gap:8px;flex-wrap:wrap}
+    .web-rules td bdi{margin-left:auto}
+    .web-rules td:last-child{font-size:13px}
+}
