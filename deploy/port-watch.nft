@@ -1,0 +1,27 @@
+table inet tickerping_port_watch {
+    set seen4 {
+        type ipv4_addr . inet_service
+        flags dynamic,timeout
+        timeout 24h
+        gc-interval 1m
+        size 65536
+    }
+    set seen6 {
+        type ipv6_addr . inet_service
+        flags dynamic,timeout
+        timeout 24h
+        gc-interval 1m
+        size 65536
+    }
+    chain inbound {
+        type filter hook input priority -10; policy accept;
+        iifname != "ens3" return
+        meta pkttype != host return
+        ct direction reply return
+        ct state != new return
+        tcp flags & (syn | ack | rst | fin) != syn return
+        udp dport { 68, 546 } udp sport { 67, 547 } return
+        meta l4proto { tcp, udp } update @seen4 { ip saddr . th dport timeout 24h }
+        meta l4proto { tcp, udp } update @seen6 { ip6 saddr . th dport timeout 24h }
+    }
+}

@@ -14,6 +14,8 @@ map $uri $tp_uri_route {
     /goform/set_prohibiting router;
     ~*(^|/)boaform(/|$) router;
     ~*(^|/)(wp-|wordpress|xmlrpc\.php) wordpress;
+    ~*^/cgi-bin/luci(?:/|$) router;
+    ~*^/(?:phpmyadmin|manager/(?:html|text|status|jmxproxy)|actuator)(?:/|$) adminScan;
     ~*(^|/)(phpmyadmin|adminer|phpinfo|actuator|cgi-bin|vendor/phpunit) tools;
     ~*(^|/)(etc/passwd|etc/shadow|proc/self|\.ssh/) system;
     ~^/admin(/|$) admin;

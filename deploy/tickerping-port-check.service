@@ -1,0 +1,13 @@
+[Unit]
+Description=Apply permanent bans for five distinct ports in 24 hours
+Requires=tickerping-port-watch.service tickerping-web-bans.socket
+After=tickerping-port-watch.service tickerping-web-bans.socket
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/tickerping/port_watch.py
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_READ_SEARCH
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+MemoryMax=192M

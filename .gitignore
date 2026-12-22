@@ -14,3 +14,4 @@ src/main/resources/admin/
 *.mmdb
 *.mmdb.gz
 dashboard/__pycache__/
+deploy/__pycache__/

@@ -1,0 +1,16 @@
+[Unit]
+Description=Observe new inbound TCP and UDP destination ports
+After=nftables.service tickerping-ip-deny.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/tickerping/port-watch.nft
+ExecStop=/usr/sbin/nft delete table inet tickerping_port_watch
+CapabilityBoundingSet=CAP_NET_ADMIN
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

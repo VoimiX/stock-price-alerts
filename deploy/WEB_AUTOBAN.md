@@ -4,6 +4,13 @@ The tickerping-web jail follows new records in the shared nginx access log.
 The filter uses the fixed route field and, for VCS and WordPress, the path field.
 Keep the field order in sync with nginx.conf.example. Test changes with fail2ban-regex.
 
+OpenWrt LuCI (/cgi-bin/luci) uses the router category. The adminScan category
+includes /phpmyadmin, /actuator and Tomcat Manager endpoints /manager/html,
+/manager/text, /manager/status and /manager/jmxproxy. These rules match the
+normalized path from its root, case-insensitively, including subpaths.
+A single HTTP or HTTPS request triggers the existing permanent ban policy.
+Query parameters and User-Agent do not contribute to the match.
+
 Before enabling the jail, add these sets inside table inet tickerping_ip_deny
 in /etc/tickerping/ip-deny.nft and the corresponding rules in its inbound chain.
 Keep the existing rules. Apply the same additions to the live table atomically.

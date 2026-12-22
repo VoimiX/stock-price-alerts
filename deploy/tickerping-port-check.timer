@@ -1,0 +1,10 @@
+[Unit]
+Description=Check inbound port scans every 15 seconds
+
+[Timer]
+OnActiveSec=5s
+OnUnitInactiveSec=15s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
