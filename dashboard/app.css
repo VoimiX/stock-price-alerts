@@ -234,11 +234,32 @@ footer{padding:22px 0 34px;font-size:12px}
 .request-ip .ban-detail{display:inline-block;vertical-align:middle}
 .request-ip .ban-trigger{min-height:28px;width:28px;text-align:center}
 .request-ip .ban-trigger svg{color:#1768cc;fill:#e2efff}
-.web-rules .split{flex-wrap:wrap;gap:10px}
-.web-rules .range{max-width:100%}
+.autoban{min-width:0}
+.ban-totals{display:table;table-layout:fixed;font-variant-numeric:tabular-nums;margin:10px 0}
+.ban-totals>thead{display:table-header-group}
+.ban-totals>tbody{display:table-row-group}
+.ban-totals>*>tr:not([hidden]){display:table-row;border:0}
+.ban-totals>*>tr[hidden]{display:none}
+.ban-totals>*>tr>td,.ban-totals>*>tr>th{display:table-cell;padding:10px 6px;border-bottom:1px solid var(--line)}
+.ban-totals>*>tr>td:before{display:none}
+.ban-totals>thead th:nth-child(2){width:17%}
+.ban-totals>thead th:last-child{width:21%}
+.ban-category{cursor:pointer}
+.ban-category:hover,.ban-category:focus-within{background:#f4f7ff}
+.ban-category button{padding:0;text-align:left;font-weight:500;min-height:25px}
+.ban-category svg{flex:none;color:var(--blue)}
+.ban-category [aria-expanded=true] svg{transform:rotate(90deg)}
+.ban-totals>tfoot{font-weight:700}
+.ban-breakdown>td>div{text-align:left;background:#f5f8ff;padding:12px;border-radius:10px;font-weight:400}
+.ban-breakdown small{display:block;margin-top:6px}
+.web-rules article{background:none;border:none;padding:0;box-shadow:none}
+.web-rules h2{display:none}
+.web-rules table{margin:0}
 .web-rules td:first-child{overflow-wrap:anywhere}
 @media(max-width:740px){
-    .web-rules td{gap:8px;flex-wrap:wrap}
+    .ban-totals>*>tr>td,.ban-totals>*>tr>th{padding:9px 2px}
+    .ban-category button{gap:4px}
+    .web-rules td{gap:6px;flex-wrap:wrap}
     .web-rules td bdi{margin-left:auto}
     .web-rules td:last-child{font-size:13px}
 }

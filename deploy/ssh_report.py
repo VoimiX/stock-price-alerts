@@ -351,6 +351,45 @@ def packet_stats(folder, now, country):
                 countries=[(code, n, unique[code]) for code, n in countries.most_common(10)])
 
 
+def autoban_summary(subnets, web, rules, state=Path('/var/lib/tickerping-ssh/port-times.json')):
+    automatic = {row['cidr']: row.get('banReason') for row in subnets if row.get('automatic')}
+    known = {ip for ip, reason in automatic.items() if reason == 'ports'}
+    # Older rules predate reason tags. Only credit a port ban with journal evidence.
+    old = json.loads(state.read_text()) if state.exists() else {}
+    times = {ip: ts for ip, ts in old.items() if ip in automatic}
+    if known - times.keys() or len(automatic) > web['total'] + len(known | times.keys()):
+        try:
+            journal = subprocess.check_output([
+                'journalctl', '-u', 'tickerping-port-check.service', '--no-pager',
+                '-o', 'short-unix', '-g', '^Port scan autoban ', '-n', '5000'
+            ], text=True, timeout=5)
+            for line in journal.splitlines():
+                match = re.search(r'^(\d+)\.\d+ .* Port scan autoban (\S+) distinct:', line)
+                if match and match[2] in automatic and automatic[match[2]] in (None, 'ports'):
+                    times[match[2]] = max(int(match[1]), times.get(match[2], 0))
+        except (OSError, subprocess.SubprocessError):
+            pass
+    if old != times:
+        tmp = state.with_suffix('.tmp')
+        tmp.write_text(json.dumps(times))
+        tmp.replace(state)
+    ports = len(known | times.keys())
+    categories = {
+        'router': rules.ROUTER, 'admin': rules.ADMIN + rules.EXACT,
+        'vcs': rules.VCS, 'config': ('.env', '/wp-config.php'), 'vulnerability': rules.POST,
+    }
+    groups = [dict(key='ports', ips=ports, last=max(times.values(), default=None))]
+    for key, names in categories.items():
+        rows = [r for r in web['rows'] if r['rule'] in names]
+        groups.append(dict(key=key, ips=sum(r['ips'] for r in rows), rules=rows))
+    other = len(automatic) - sum(g['ips'] for g in groups)
+    if other < 0:
+        raise ValueError('Conflicting automatic ban classifications')
+    if other:
+        groups.append(dict(key='unknown', ips=other))
+    return dict(total=len(automatic), groups=groups, since=web['since'])
+
+
 def main():
     import maxminddb
     now = int(time.time())
@@ -376,6 +415,7 @@ def main():
             import web_rules
             active = {r['cidr'] for r in data['subnets'] if r.get('automatic') and r.get('banReason') != 'ports'}
             data['webRules'] = web_rules.report(active, web_rules.tickets())
+            data['autoban'] = autoban_summary(data['subnets'], data['webRules'], web_rules)
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
             print('Web rule statistics unavailable', type(error).__name__)
     path = Path('/run/tickerping-ssh/report.json')

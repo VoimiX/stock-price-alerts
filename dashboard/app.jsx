@@ -1,6 +1,6 @@
 import {useState,useEffect,useRef,useId,useLayoutEffect} from 'react'
 import {createRoot} from 'react-dom/client'
-import {Shield,Bot,Ban,Info,KeyRound,ShieldAlert,Activity,LayoutGrid,Send,Users,Server,RefreshCw,CalendarDays,Bell,TriangleAlert,Inbox,UserPlus,MessageSquare,ArrowUpRight,ChartNoAxesCombined,CheckCircle2,Database,Cpu,MemoryStick,Clock3} from 'lucide-react'
+import {ChevronRight,Shield,Bot,Ban,Info,KeyRound,ShieldAlert,Activity,LayoutGrid,Send,Users,Server,RefreshCw,CalendarDays,Bell,TriangleAlert,Inbox,UserPlus,MessageSquare,ArrowUpRight,ChartNoAxesCombined,CheckCircle2,Database,Cpu,MemoryStick,Clock3} from 'lucide-react'
 import History,{Trend} from './History'
 import './app.css'
 
@@ -572,28 +572,49 @@ function BlockTarget({cidr,size,automatic,banReason}){
 }
 
 const blocksPerPage=15
-function WebRuleStats({stats}){
-    const [all,showAll]=useState(false)
-    if(!stats?.rows)return <small role="alert">Статистика автобанов HTTP(S) недоступна</small>
-    const rows=[...stats.rows].sort((a,b)=>b.ips-a.ips||b.hits-a.hits)
-    const active=rows.filter(r=>r.hits||r.ips)
-    const visible=all||!active.length?rows:active
-    return <div className="logins web-rules">
-        <div className="split">
-            <strong>HTTP(S) · {fmt(stats.total)} IP под автобаном</strong>
-            <div className="range">
-                <button aria-pressed={!all&&!!active.length} disabled={!active.length} onClick={()=>showAll(false)}>Сработали · {active.length}</button>
-                <button aria-pressed={all||!active.length} onClick={()=>showAll(true)}>Все · {rows.length}</button>
-            </div>
-        </div>
-        <Table title="Автобаны по правилам HTTP(S)"
-            cols={['Правило','Срабатывания','Заблокировано IP','Последнее, МСК']}
-            rows={visible.map(r=>[<bdi>{r.rule}</bdi>,fmt(r.hits),fmt(r.ips),r.last?incidentTime(r.last):'—'])}/>
-        <small>Срабатывания — запросы из журнала, совпавшие с правилами{stats.since?' с '+incidentTime(stats.since)+' МСК':''}, включая повторы и запросы до включения автобана.
-            Каждый заблокированный IP учтён один раз по причине бана.
-            {stats.restored>0&&' Баны при повторной проверке журнала · '+fmt(stats.restored)+'.'}</small>
-        {stats.unknown>0&&<small role="alert">Без установленного правила · {fmt(stats.unknown)} IP</small>}
-    </div>
+const banCategories={
+    ports:'Сканирование портов',router:'Панели роутеров',admin:'Сканирование админок',
+    vcs:'Поиск файлов VCS',config:'Конфигурационные файлы',vulnerability:'Уязвимости',
+    unknown:'Причина не установлена'
+}
+
+function BanCategory({group,total}){
+    const [open,toggle]=useState(false)
+    const id=useId()
+    const {key,ips,rules,last}=group
+    const share=total?100*ips/total:0
+    return <tbody>
+        <tr className="ban-category" onClick={()=>toggle(!open)}>
+            <td><button type="button" aria-expanded={open} aria-controls={id}>
+                <ChevronRight size={16} aria-hidden="true"/>{banCategories[key]}
+            </button></td>
+            <td>{fmt(ips)}</td>
+            <td>{share>0&&share<0.05?'<0,1':fmt(Math.round(share*10)/10)}%</td>
+        </tr>
+        <tr hidden={!open} id={id} className="ban-breakdown"><td colSpan={3}>
+            {rules?<div className="logins web-rules">
+                <Table title={banCategories[key]} cols={['Правило','Срабатывания','Заблокировано IP','Последнее, МСК']}
+                    rows={[...rules].sort((a,b)=>b.ips-a.ips||b.hits-a.hits).map(r=>
+                        [<bdi>{r.rule}</bdi>,fmt(r.hits),fmt(r.ips),r.last?incidentTime(r.last):'—'])}/>
+                <small>Срабатывания включают повторные запросы и совпадения до включения автобана.</small>
+            </div>:key==='ports'?<div>5 разных портов за 24 часа с одного IP.
+                {last&&<small>Последний бан в журнале · {incidentTime(last)} МСК</small>}
+            </div>:'В журнале недостаточно данных для определения правила.'}
+        </td></tr>
+    </tbody>
+}
+
+function AutobanSummary({stats}){
+    if(!stats?.groups)return <small role="alert">Статистика автобанов недоступна</small>
+    return <article className="autoban">
+        <h2>Общая эффективность автобана</h2>
+        <table className="ban-totals" aria-label="Общая эффективность автобана">
+            <thead><tr><th>Категория</th><th>IP</th><th>Доля</th></tr></thead>
+            {stats.groups.map(g=><BanCategory key={g.key} group={g} total={stats.total}/>)}
+            <tfoot><tr><td>Всего</td><td>{fmt(stats.total)}</td><td>{stats.total?'100%':'0%'}</td></tr></tfoot>
+        </table>
+        <small>Учтены уникальные IP с действующим бессрочным автобаном.</small>
+    </article>
 }
 
 function PermanentBlocks({data}){
@@ -762,7 +783,7 @@ function SecurityReport({updated,tab}){
     if(tab==='#blocks')return <section className="ssh">
         <small>Данные на {incidentTime(data.asOf)} МСК · Сбор раз в 2 минуты</small>
         {(error||Date.now()/1000-data.asOf>300)&&<div role="alert">Сводка устарела. Показаны последние доступные данные.</div>}
-        <WebRuleStats stats={data.webRules}/>
+        <AutobanSummary stats={data.autoban}/>
         <PermanentBlocks data={data}/>
     </section>
     if(tab==='#firewall')return <Firewall report={data} error={error}/>
