@@ -97,7 +97,7 @@ internal fun renderMap(map: MarketMap): ByteArray {
             color = ink
             fillRect(0,0,1500,1500)
             text("Мосбиржа", 36, 76, 52, white, true)
-            val period = if (map.session == null) "Последние 7 дней" else "Основная сессия"
+            val period = if (map.session == null) "Последние ${map.period.label}" else "Основная сессия"
             text("$period  /  ${map.date}  ·  ${map.time} МСК", 38, 125, 29, muted)
             val volume = amount(map.tiles.sumOf { it.turnover })
             text(volume, 1460 - getFontMetrics(Font(Font.SANS_SERIF, Font.BOLD, 44)).stringWidth(volume), 73, 44, white, true)

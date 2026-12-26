@@ -45,9 +45,15 @@ internal fun registerGateway(
     }
 
     endpoint("GET", "/ready") {
-        recordHeartbeat()
-        if (workers["delivery"]?.state(Instant.now().epochSecond) == HealthState.UP &&
-            databaseReady() && !jobs.stopping) 204 else 503
+        val started = System.nanoTime()
+        try {
+            recordHeartbeat()
+            if (workers["delivery"]?.state(Instant.now().epochSecond) == HealthState.UP &&
+                databaseReady() && !jobs.stopping) 204 else 503
+        } finally {
+            val elapsed = (System.nanoTime() - started) / 1_000_000
+            if (elapsed >= 1000) log.warn("Медленная проверка /ready · $elapsed мс")
+        }
     }
     endpoint("POST", "/internal/telegram") { receive(it, config.adminId) }
 }
