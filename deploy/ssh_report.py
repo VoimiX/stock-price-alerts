@@ -189,7 +189,7 @@ def full_blocks(entries):
     return networks
 
 
-BAN_REASONS = {'router', 'env', 'adminScan', 'vulnerability', 'vcs', 'wordpress', 'ports'}
+BAN_REASONS = {'router', 'env', 'adminScan', 'cgi', 'vpn', 'vulnerability', 'vcs', 'wordpress', 'ports'}
 
 
 def ban_reasons(path):

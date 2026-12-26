@@ -5,6 +5,36 @@ import kotlin.test.*
 import tickerping.admin.readActivity
 
 class HttpsActivityTest {
+    @Test fun blockedBeforePaginationKeepsGlobalStatsAndMatchesExactWebBans() {
+        val dir = Files.createTempDirectory("tp-blocked")
+        try {
+            val now = java.time.Instant.now().epochSecond
+            val blocks = tickerping.admin.BlockIndex((1..8).associate { "192.0.2.$it" to "manual" } +
+                mapOf("192.0.2.9" to "router", "2001:db8::1" to "adminScan"))
+            val lines = (1..9).map { "${now-50+it} 192.0.2.$it US 404 adminScan" }
+            Files.write(dir.resolve("access.log.1"), lines)
+            Files.write(dir.resolve("access.log"), listOf("$now 2001:db8:0::1 US 400 other",
+                "$now 192.0.2.7 US 502 admin") + (1..10).map { "$now 192.0.3.$it US 400 other" })
+            fun page(n: Int) = tickerping.admin.httpsActivity(n, false, blocks, dir)
+            val first = page(1)
+            assertEquals(20, first["flagged"])
+            assertEquals(1, first["errors"])
+            assertEquals(10, first["matching"])
+            assertEquals(2, first["pages"])
+            val bans = first["bans"] as Map<*, *>
+            assertEquals(7, (bans["blocked"] as List<*>).size)
+            assertEquals(listOf("adminScan", "router"), (bans["automaticReasons"] as Collection<*>).toList())
+            assertEquals(3, (page(2)["recent"] as List<*>).size)
+            val empty = tickerping.admin.httpsActivity(2, false, tickerping.admin.BlockIndex(emptyMap()), dir)
+            assertEquals(1, empty["page"])
+            assertEquals(0, empty["matching"])
+            assertTrue((empty["recent"] as List<*>).isEmpty())
+            assertEquals(3, tickerping.admin.httpsActivity(1, false, directory = dir)["pages"])
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
     @Test fun onlyBanVisibleUnprotectedAddresses() {
         val data = mapOf("recent" to listOf(mapOf("ip" to "a"), mapOf("ip" to "a"),
             mapOf("ip" to "b", "operator" to true), mapOf("ip" to "c"),

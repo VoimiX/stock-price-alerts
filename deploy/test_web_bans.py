@@ -65,6 +65,26 @@ class WebBansTest(unittest.TestCase):
         self.assertIn('auto_blocked { 8.8.8.8 }', nft.call_args.args[0])
         self.assertIn(self.original, self.config.read_text())
 
+    @patch('web_bans.install')
+    @patch('web_bans.live')
+    def test_read_only_snapshot(self, live, install):
+        live.return_value = self.before | {
+            ipaddress.ip_network('2001:db8::/32'): {'banReason': 'distributed'},
+            ipaddress.ip_network('2001:db8::1'): {'automatic': True},
+            ipaddress.ip_network('8.8.8.8'): {'automatic': True},
+            ipaddress.ip_network('8.8.8.9'): {'automatic': True},
+            ipaddress.ip_network('8.8.8.10'): {},
+            ipaddress.ip_network('8.8.8.11'): {},
+            ipaddress.ip_network('8.8.8.12'): {'automatic': True}}
+        self.config.write_text(self.original + '# tp-ban 8.8.8.8 adminScan\n# tp-ban 8.8.8.9 ports\n'
+                               '# tp-web-user 8.8.8.10\n')
+        state = self.config.with_suffix('.json')
+        state.write_text('{"owners":{"2001:db8::1":[100,"*.html",1],"8.8.8.9":[101,"*.php",1]}}')
+        with patch('web_rules.STATE', state):
+            self.assertEqual(bans.handle({'webSnapshot': True})['addresses'], {
+                '8.8.8.8': 'adminScan', '2001:db8::1': '', '8.8.8.10': 'manual'})
+        install.assert_not_called()
+
     def test_ipv6_report(self):
         entries = [{'set': {'name': 'blocked6', 'elem': ['2001:db8::1']}},
                    {'rule': {'chain': 'inbound', 'expr': [
@@ -77,7 +97,8 @@ class WebBansTest(unittest.TestCase):
     def test_confirm_once_and_verify(self, live, nft):
         live.side_effect = [self.before, self.before, self.before | {ipaddress.ip_network('8.8.8.8'): {}}]
         self.assertEqual(bans.handle(self.request), dict(blocked=['1.1.1.2'], eligible=['8.8.8.8'], protected=['8.8.4.4', '9.9.9.9']))
-        result = bans.handle(dict(self.request, selected=['8.8.8.8']))
+        result = bans.handle(dict(self.request, selected=['8.8.8.8'], source='http'))
+        self.assertIn('# tp-web-user 8.8.8.8', self.config.read_text())
         self.assertEqual(result, dict(blocked=['1.1.1.2', '8.8.8.8'], eligible=[], protected=['8.8.4.4', '9.9.9.9']))
         self.assertEqual(nft.call_count, 2)
         self.assertIn('blocked { 8.8.8.8 }', nft.call_args.args[0])

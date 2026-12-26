@@ -300,7 +300,7 @@ function BlockedIcon({automatic,reason}){
     return <span title="Заблокирован на всех портах" role="img" aria-label="Заблокирован на всех портах"><Ban size={15} aria-hidden="true"/></span>
 }
 
-function RequestLog({rows,server,bans,onBan,busy,message}){
+function RequestLog({rows,server,bans,onBan,busy,message,blockedOnly,onFilter,loading,filterError}){
     const causes={
         plain_http:'На HTTPS-порт пришёл обычный HTTP-запрос',
         missing_host:'Отсутствует заголовок Host',
@@ -327,14 +327,22 @@ function RequestLog({rows,server,bans,onBan,busy,message}){
     return <article>
         <div className="ban-heading">
             <h2>{server?'Ошибки сервера · 5xx':'Последние подозрительные запросы'}</h2>
-            {!server&&rows.length>0&&<button className="ban-page" disabled={busy||!bans?.eligible.length} onClick={onBan}>
-                {busy?'Блокировка…':'Забанить всех'}
-            </button>}
+            {!server&&<div className="ban-actions">
+                <label className="ban-filter" title="Только IP, заблокированные за HTTP(S)-запросы">
+                    <input type="checkbox" checked={blockedOnly} disabled={busy} onChange={e=>onFilter(e.target.checked)}/>
+                    Только забаненные
+                </label>
+                {!blockedOnly&&!loading&&rows.length>0&&<button className="ban-page" disabled={busy||!bans?.eligible.length} onClick={onBan}>
+                    {busy?'Блокировка…':'Забанить всех'}
+                </button>}
+            </div>}
         </div>
         {!server&&message&&<p role="status">{message}</p>}
-        {!server&&rows.length>0&&<small>{!bans?'Не удалось проверить блокировки.':
+        {!server&&!blockedOnly&&!loading&&rows.length>0&&<small>{!bans?'Не удалось проверить блокировки.':
             'Доступно для блокировки IP — '+bans.eligible.length}</small>}
-        {!rows.length?<p className="quiet">{server?'Ошибок сервера за период нет':'Подозрительных запросов за период нет'}</p>:
+        {filterError?<p role="alert">Не удалось проверить блокировки по HTTP(S). Обновите список или снимите фильтр.</p>:
+        loading?<p role="status">Загрузка запросов…</p>:
+        !rows.length?<p className="quiet">{server?'Ошибок сервера за период нет':blockedOnly?'Нет запросов от IP, заблокированных за HTTP(S).':'Подозрительных запросов за период нет'}</p>:
         <table className="requests">
             <thead><tr>{cols.map(c=><th key={c}>{c}</th>)}</tr></thead>
             {rows.map((r,i)=>{
@@ -471,6 +479,14 @@ function NetworkTraffic({updated}){
 function Security({updated}){
     const [page,goPage]=useState(1)
     const [server,selectServer]=useState(false)
+    const [blockedOnly,filterBlocks]=useState(false)
+    const filtered=!server&&blockedOnly
+    function changeFilter(checked){
+        notify('')
+        fail(false)
+        goPage(1)
+        filterBlocks(checked)
+    }
     const [busy,markBusy]=useState(false),[message,notify]=useState(''),[revision,reload]=useState(0)
     async function banPage(){
         const ips=data.bans.eligible
@@ -502,13 +518,14 @@ function Security({updated}){
         const controller=new AbortController()
         fail(false)
         if(busy)return
-        fetch('/admin/api/security'+(server?'?errorsPage='+page:page>1?'?page='+page:''),{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)])})
+        fetch('/admin/api/security'+(server?'?errorsPage='+page:filtered?'?blockedPage='+page:page>1?'?page='+page:''),{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)])})
             .then(r=>{if(!r.ok)throw Error();return r.json()})
-            .then(d=>{if(!controller.signal.aborted){set(d);fail(false)}})
+            .then(d=>{if(!controller.signal.aborted){set({...d,filtered});fail(false)}})
             .catch(()=>{if(!controller.signal.aborted)fail(true)})
         return ()=>controller.abort()
-    },[updated,page,server,busy,revision])
-    if(error)return <div role="alert">Не удалось загрузить статистику трафика. Нажмите «Обновить».</div>
+    },[updated,page,server,filtered,busy,revision])
+    const loading=Boolean(data?.filtered)!==filtered
+    if(error&&(!filtered||!data))return <div role="alert">Не удалось загрузить статистику трафика. Нажмите «Обновить».</div>
     if(!data)return <p>Загрузка журнала запросов…</p>
     if(!data.available)return <article>Журнал запросов недоступен.</article>
     const full=data.asOf-data.since>=86400
@@ -528,8 +545,9 @@ function Security({updated}){
                 <button disabled={busy} aria-pressed={!server} onClick={()=>switchLog(false)}>Подозрительные · {fmt(data.flagged)}</button>
                 <button disabled={busy} aria-pressed={server} onClick={()=>switchLog(true)}>Ошибки 5xx · {fmt(data.errors)}</button>
             </div>
-            <RequestLog key={server} rows={data.recent} server={server} bans={data.bans} onBan={banPage} busy={busy} message={message}/>
-            {data.pages>1&&<div className="split">
+            <RequestLog rows={data.recent} server={server} bans={data.bans} onBan={banPage} busy={busy} message={message}
+                blockedOnly={filtered} onFilter={changeFilter} loading={loading} filterError={error}/>
+            {!loading&&!error&&data.pages>1&&<div className="split">
                 <small>Страница {data.page} из {data.pages}</small>
                 <div className="range">
                     <button disabled={busy||data.page<=1} onClick={()=>{notify("");goPage(data.page-1)}}>Назад</button>

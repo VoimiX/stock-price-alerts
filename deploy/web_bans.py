@@ -52,6 +52,10 @@ def install(ips, automatic=False, reason=''):
             if reason in BAN_REASONS:
                 new = new.rstrip() + f'\n# tp-ban {ip} {reason}\n'
 
+    elif reason == 'webManual':
+        for ip in ips:
+            new = new.rstrip() + f'\n# tp-web-user {ip}\n'
+
     def replace(data):
         with tempfile.NamedTemporaryFile(dir=CONFIG.parent, delete=False) as tmp:
             tmp.write(data)
@@ -73,7 +77,29 @@ def install(ips, automatic=False, reason=''):
         raise
 
 
+def web_snapshot():
+    from web_rules import STATE
+    owners = json.loads(STATE.read_text()).get('owners', {}) if STATE.exists() else {}
+    reasons = ban_reasons(CONFIG)
+    manual = {line[14:] for line in CONFIG.read_text().splitlines() if line.startswith('# tp-web-user ')}
+    result = {}
+    for net, info in live().items():
+        if net.num_addresses != 1:
+            continue
+        ip = str(net.network_address)
+        if info.get('automatic'):
+            reason = reasons.get(ip)
+            if reason in BAN_REASONS - {'ports'} or (reason is None and ip in owners):
+                result[ip] = reason or ''
+        elif ip in manual:
+            result[ip] = 'manual'
+    return result
+
+
 def handle(request):
+    if request == {'webSnapshot': True}:
+        return {'addresses': web_snapshot()}
+
     def address(raw):
         if not isinstance(raw, str) or '%' in raw:
             raise ValueError('invalid IP')
@@ -101,7 +127,8 @@ def handle(request):
             eligible.append(ip)
     if request['selected'] and request['selected'] == eligible:
         automatic = request.get("automatic") is True
-        install(list(dict.fromkeys(address(ip) for ip in eligible)), automatic, request.get('reason', ''))
+        reason = request.get('reason', '') if automatic else ('webManual' if request.get('source') == 'http' else '')
+        install(list(dict.fromkeys(address(ip) for ip in eligible)), automatic, reason)
         networks = live()
         if not all(any(ipaddress.ip_address(ip) in net for net in networks) for ip in eligible):
             raise RuntimeError('unconfirmed firewall update')

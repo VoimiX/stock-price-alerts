@@ -159,13 +159,14 @@ internal fun registerDashboard(server: HttpServer, admin: AdminConfig) {
                         Files.newInputStream(report).use { json.readTree(it.readNBytes(262144)) }
                     } else if (ban || path == "/admin/api/security") {
                         val errors = query?.startsWith("errorsPage=") == true
-                        val page = if (query == null) 1 else query.takeIf { errors || it.startsWith("page=") }
+                        val blocked = query?.startsWith("blockedPage=") == true
+                        val page = if (query == null) 1 else query.takeIf { errors || blocked || it.startsWith("page=") }
                             ?.substringAfter('=')?.toIntOrNull()?.takeIf { it > 0 } ?: return@use status(400)
-                        if (ban && errors) return@use status(400)
-                        val activity = httpsActivity(page, errors)
+                        if (ban && (errors || blocked)) return@use status(400)
+                        val activity = httpsActivity(page, errors, if (blocked) liveBlocks() else null)
                         val selected = if (ban) ex.requestHeaders.getFirst("X-Ban-IPs").split(",") else null
                         if (ban && activity["page"] != page) return@use status(409)
-                        if (errors) activity else webBans(activity, ex.requestHeaders.getFirst("X-Real-IP"), selected)
+                        if (errors || blocked) activity else webBans(activity, ex.requestHeaders.getFirst("X-Real-IP"), selected)
                             ?: return@use status(409)
                     } else if (path == "/admin/api/login-failures") {
                         val before = if (query == null) Long.MAX_VALUE else

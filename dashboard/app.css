@@ -225,6 +225,10 @@ footer{padding:22px 0 34px;font-size:12px}
 
 .ban-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
 .ban-heading h2{margin:0}
+.ban-actions{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap}
+.ban-filter{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-weight:500;min-height:40px}
+.ban-filter input{margin:0;width:17px;height:17px;accent-color:var(--blue);cursor:pointer}
+.ban-filter:has(:checked){color:var(--blue)}
 .ban-page{color:#b42331;background:#fff5f5;border:1px solid #ffc9ce;border-radius:10px;padding:10px 14px;font-weight:600}
 .ban-page:disabled{color:#69758a;background:#f6f7fb;border-color:#e3e7ef;cursor:default}
 .request-ip{overflow-wrap:anywhere}

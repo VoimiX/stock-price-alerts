@@ -1,5 +1,6 @@
 package tickerping.admin
 
+import java.net.InetAddress
 import java.net.StandardProtocolFamily
 import java.net.UnixDomainSocketAddress
 import java.nio.channels.Channels
@@ -9,18 +10,44 @@ import java.util.concurrent.TimeUnit
 import tickerping.http.json
 import tickerping.logging.log
 
-private fun firewall(request: Map<String, Any>): Map<String, List<String>> =
+private fun exchange(request: Map<String, Any>, limit: Int): com.fasterxml.jackson.databind.JsonNode =
     SocketChannel.open(StandardProtocolFamily.UNIX).use { socket ->
         CompletableFuture.delayedExecutor(5, TimeUnit.SECONDS).execute { socket.close() }
         socket.connect(UnixDomainSocketAddress.of("/run/tickerping-web-bans.sock"))
         Channels.newOutputStream(socket).write(json.writeValueAsBytes(request))
         socket.shutdownOutput()
-        val result = json.readTree(Channels.newInputStream(socket).readNBytes(2048))
-        listOf("blocked", "eligible", "protected", "automatic", "automaticReasons").associateWith { key ->
-            if (key in setOf("automatic", "automaticReasons") && !result.has(key)) return@associateWith emptyList()
-            result.required(key).also { require(it.isArray) }.map { it.asText() }
-        }
+        val bytes = Channels.newInputStream(socket).readNBytes(limit + 1)
+        require(bytes.size <= limit)
+        json.readTree(bytes)
     }
+
+private fun firewall(request: Map<String, Any>): Map<String, List<String>> {
+    val result = exchange(request, 2048)
+    return listOf("blocked", "eligible", "protected", "automatic", "automaticReasons").associateWith { key ->
+        if (key in setOf("automatic", "automaticReasons") && !result.has(key)) return@associateWith emptyList()
+        result.required(key).also { require(it.isArray) }.map { it.asText() }
+    }
+}
+
+internal fun liveBlocks(): BlockIndex {
+    val networks = exchange(mapOf("webSnapshot" to true), 1_048_576).required("addresses")
+    require(networks.isObject)
+    return BlockIndex(networks.properties().associate { it.key to it.value.asText() })
+}
+
+// Exact host matches only. Normalize IPv6 spelling without resolving hostnames.
+internal class BlockIndex(addresses: Map<String, String>) {
+    private val byAddress = addresses.mapKeys { (ip, _) -> normalize(ip) }
+
+    private fun normalize(ip: String): String =
+        if (':' in ip) InetAddress.getByName(ip).hostAddress else ip
+
+    fun reason(ip: String): String? = try {
+        byAddress[normalize(ip)]
+    } catch (_: java.net.UnknownHostException) {
+        null
+    }
+}
 
 // Rebuild the selection on the server. A changed page or protection list requires fresh confirmation.
 internal fun webBans(
@@ -38,7 +65,7 @@ internal fun webBans(
         })) return null
     return try {
         require(!client.isNullOrBlank())
-        val result = call(mapOf("ips" to ips, "client" to client, "protected" to protected,
+        val result = call(mapOf("source" to "http", "ips" to ips, "client" to client, "protected" to protected,
             "selected" to selected.orEmpty()))
         if (selected != null && !result.getValue("blocked").containsAll(selected)) null
         else activity + ("bans" to result)

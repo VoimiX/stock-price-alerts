@@ -16,25 +16,32 @@ private val ipPattern = Regex("[0-9a-fA-F:.]{2,45}")
 
 private const val PAGE_SIZE = 7
 
-internal fun httpsActivity(page: Int, serverErrors: Boolean): Map<String, Any> {
-    val directory = Path.of("/var/log/tickerping-https")
-    val summary = cache.get(directory) { readActivity(it, Instant.now().epochSecond) }
+internal fun httpsActivity(page: Int, serverErrors: Boolean, blocks: BlockIndex? = null,
+    directory: Path = Path.of("/var/log/tickerping-https")): Map<String, Any> {
+    require(!serverErrors || blocks == null)
+    val summary = if (blocks == null) cache.get(directory) { readActivity(it, Instant.now().epochSecond) }
+        else readActivity(directory, Instant.now().epochSecond, blocks = blocks)
     if (summary["available"] != true) return summary
-    val countKey = if (serverErrors) "errors" else "flagged"
+    val countKey = if (serverErrors) "errors" else "matching"
     val rowsKey = if (serverErrors) "serverRecent" else "recent"
     val count = summary[countKey] as Int
     val pages = maxOf(1, (count + PAGE_SIZE - 1) / PAGE_SIZE)
     val selected = minOf(page, pages)
     val details = if (selected == 1) summary else {
         val end = count - (selected - 1) * PAGE_SIZE
-        readActivity(directory, summary["asOf"] as Long, end)
+        readActivity(directory, summary["asOf"] as Long, end, blocks)
     }
     if (details[countKey] != count) {
         cache.invalidate(directory)
-        return httpsActivity(1, serverErrors)
+        return httpsActivity(1, serverErrors, blocks, directory)
     }
-    return (summary - "serverRecent") + mapOf("page" to selected, "pages" to pages,
+    val result = (summary - "serverRecent") + mapOf("page" to selected, "pages" to pages,
         "recent" to details.getValue(rowsKey))
+    if (blocks == null) return result
+    val ips = (result.getValue("recent") as List<*>).map { (it as Map<*, *>)["ip"] as String }.distinct()
+    val automatic = ips.associateWith { requireNotNull(blocks.reason(it)) }.filterValues { it != "manual" }
+    return result + ("bans" to mapOf("blocked" to ips, "eligible" to emptyList<String>(),
+        "automatic" to automatic.keys, "automaticReasons" to automatic.values))
 }
 
 private val safeBody = Regex("page=[0-9]{1,6}|history=(1h|6h|24h|7d|30d)")
@@ -116,7 +123,7 @@ private class Source(val country: String) {
     var count = 0
 }
 
-internal fun readActivity(directory: Path, now: Long, end: Int = Int.MAX_VALUE): Map<String, Any> {
+internal fun readActivity(directory: Path, now: Long, end: Int = Int.MAX_VALUE, blocks: BlockIndex? = null): Map<String, Any> {
     val active = directory.resolve("access.log")
     if (!Files.isReadable(active)) return mapOf("available" to false)
     val started = directory.resolve("started").takeIf { Files.isReadable(it) }?.let {
@@ -132,6 +139,7 @@ internal fun readActivity(directory: Path, now: Long, end: Int = Int.MAX_VALUE):
     val serverRecent = ArrayDeque<Map<String, Any>>()
     var bytes = 0L
     var first = now
+    var matching = 0
     var errors = 0
     var authChallenges = 0
     var limited = false
@@ -170,7 +178,8 @@ internal fun readActivity(directory: Path, now: Long, end: Int = Int.MAX_VALUE):
             if (fields.isHttp() || serverError || failedLogin || status == 400 || status == 403 || status == 429 || kind in probes) {
                 val index = if (serverError) ++errors else {
                     flagged[bucket]++
-                    flagged.sum()
+                    if (blocks != null && blocks.reason(ip) == null) return@forEachLine
+                    ++matching
                 }
                 if (index > end || (end != Int.MAX_VALUE && index <= end - PAGE_SIZE)) return@forEachLine
                 val rows = if (serverError) serverRecent else recent
@@ -185,7 +194,7 @@ internal fun readActivity(directory: Path, now: Long, end: Int = Int.MAX_VALUE):
     val rotated = files.size == 5 && first > start
     val since = maxOf(start, if (rotated) first else started ?: first)
     return mapOf("available" to true, "asOf" to now, "since" to since, "rotated" to rotated,
-        "page" to 1, "pages" to maxOf(1, (flagged.sum() + PAGE_SIZE - 1) / PAGE_SIZE),
+        "page" to 1, "pages" to maxOf(1, (matching + PAGE_SIZE - 1) / PAGE_SIZE), "matching" to matching,
         "bytes" to bytes, "files" to files.size, "total" to hourly.sum(), "flagged" to flagged.sum(),
         "serverRecent" to withReasons(reasons, serverRecent.reversed()),
         "authChallenges" to authChallenges,
