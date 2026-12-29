@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ssh_report import BAN_REASONS, ban_reasons, full_blocks
@@ -35,27 +36,38 @@ def install(ips, automatic=False, reason=''):
         if not additions:
             continue
         match = re.search(r'\bset\s+' + name + r'\s*\{\s*type\s+ipv' + str(version) +
-                          r'_addr\s*;?\s*(?:elements\s*=\s*\{([^{}]*)\}\s*;?\s*)?\}', new)
+                          r'_addr\s*;?\s*(?P<count>counter\s*;?\s*(?P<last>last\s*;?\s*)?)?'
+                          r'(?:elements\s*=\s*\{(?P<ips>[^{}]*)\}\s*;?\s*)?\}', new)
         if not match:
             raise ValueError('unexpected nft config')
-        previous = [str(ipaddress.ip_address(x.strip())) for x in (match[1] or '').split(',') if x.strip()]
+        previous = [str(ipaddress.ip_address(x.strip())) for x in (match['ips'] or '').split(',') if x.strip()]
         merged = list(dict.fromkeys(previous + additions))
-        block = 'set %s {\n        type ipv%d_addr\n        elements = { %s }\n    }' % (
-            name, version, ', '.join(merged))
+        counter = '        counter\n' if match['count'] else ''
+        if match['last']:
+            counter += '        last\n'
+        block = 'set %s {\n        type ipv%d_addr\n%s        elements = { %s }\n    }' % (
+            name, version, counter, ', '.join(merged))
         new = new[:match.start()] + block + new[match.end():]
         commands.append('add element inet %s %s { %s }' % (TABLE, name, ', '.join(additions)))
 
+    now = int(time.time())
     if automatic:
         # Keep the reason in the same atomic update and rollback as the set.
         for ip in ips:
             new = re.sub(r'(?m)^# tp-ban ' + re.escape(str(ip)) + r' [a-zA-Z]+\n?', '', new)
             if reason in BAN_REASONS:
                 new = new.rstrip() + f'\n# tp-ban {ip} {reason}\n'
-
     elif reason == 'webManual':
         for ip in ips:
             new = new.rstrip() + f'\n# tp-web-user {ip}\n'
+    for ip in ips:
+        # Only automatic IPv4 tags may contribute to distributed scan bans.
+        tag = 'tp-time' if automatic and ip.version == 4 else 'tp-blocked-at'
+        new = new.rstrip() + f'\n# {tag} {ip} {now}\n'
+    commit_rules(old, new, commands)
 
+
+def commit_rules(old, new, commands):
     def replace(data):
         with tempfile.NamedTemporaryFile(dir=CONFIG.parent, delete=False) as tmp:
             tmp.write(data)
@@ -96,7 +108,70 @@ def web_snapshot():
     return result
 
 
+def legacy_ban_times():
+    from web_rules import STATE
+    # Older automatic bans have a Fail2ban ticket or a port-check journal time.
+    times = {}
+    for file in (STATE, STATE.with_name('port-times.json')):
+        try:
+            data = json.loads(file.read_text())
+            if file == STATE:
+                data = {ip: row[0] for ip, row in data.get('owners', {}).items()}
+            times.update({ip: ts for ip, ts in data.items() if isinstance(ts, int) and ts > 0})
+        except (OSError, ValueError, TypeError, IndexError, KeyError, AttributeError):
+            continue
+    return times
+
+
+def top_status(ips):
+    # This lookup never makes an IP eligible for the page's bulk action.
+    if not isinstance(ips, list) or not 1 <= len(ips) <= 10:
+        raise ValueError('invalid top size')
+    if any(not isinstance(ip, str) or '%' in ip for ip in ips):
+        raise ValueError('invalid IP')
+    addresses = {ip: ipaddress.ip_address(ip) for ip in ips}
+    networks = live()
+    subnets = sorted((n for n in networks if n.num_addresses > 1),
+                     key=lambda n: n.prefixlen, reverse=True)
+    reasons = ban_reasons(CONFIG)
+    times = {}
+    for tag, ip, ts in re.findall(r'^# (tp-time|tp-blocked-at) (\S+) (\d+)$', CONFIG.read_text(), re.M):
+        times[tag, ip] = int(ts)
+
+    legacy = None
+    result = {}
+    for raw, addr in addresses.items():
+        net = ipaddress.ip_network(addr)
+        if net not in networks:
+            net = next((n for n in subnets if addr in n), None)
+        if net is None:
+            result[raw] = dict(blocked=False)
+            continue
+        info = networks[net]
+        auto = bool(info.get('automatic'))
+        row = dict(blocked=True, automatic=auto)
+        if net.num_addresses > 1:
+            row.update(subnet=str(net), banReason=info.get('banReason'))
+            ts = info.get('bannedAt')
+        else:
+            ip = str(addr)
+            if auto:
+                row['banReason'] = reasons.get(ip)
+            tag = 'tp-time' if auto and addr.version == 4 else 'tp-blocked-at'
+            ts = times.get((tag, ip))
+            if auto and not ts:
+                if legacy is None:
+                    legacy = legacy_ban_times()
+                ts = legacy.get(ip)
+        if ts:
+            row['bannedAt'] = ts
+        result[raw] = row
+    return result
+
+
 def handle(request):
+    if set(request) == {'topStatus'}:
+        return {'statuses': top_status(request['topStatus'])}
     if request == {'webSnapshot': True}:
         return {'addresses': web_snapshot()}
 
@@ -136,11 +211,13 @@ def handle(request):
         print('Automatic web ban:' if automatic else 'Blocked via dashboard:', *eligible, file=sys.stderr)
         eligible = []
     result = dict(blocked=blocked, eligible=eligible, protected=exempt)
-    auto = [ip for ip in blocked if networks.get(ipaddress.ip_network(ip), {}).get('automatic')]
+    distributed = {n for n, info in networks.items() if info.get('banReason') == 'distributed'}
+    auto = [ip for ip in blocked if networks.get(ipaddress.ip_network(ip), {}).get('automatic')
+            or any(address(ip) in n for n in distributed)]
     if auto:
         result['automatic'] = auto
         reasons = ban_reasons(CONFIG)
-        result['automaticReasons'] = [reasons.get(str(address(ip)), '') for ip in auto]
+        result['automaticReasons'] = [reasons.get(str(address(ip)), 'distributed' if any(address(ip) in n for n in distributed) else '') for ip in auto]
     return result
 
 

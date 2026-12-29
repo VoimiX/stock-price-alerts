@@ -3,21 +3,34 @@ geoip2 /var/lib/tickerping-geo/country.mmdb {
     $tp_country country iso_code;
 }
 map "$request_method:$request_uri" $tp_route {
+    ~*^[^:]+:/(?:[^?]*nemesiis-rce[^?]*system\.environment\.machinename|(?=[^?]*wscript\.shell)(?=[^?]*x-cmd)[^?]*/windows/winsxs/[^/?]*aspnet_webadmin[^/?]*/default\.aspx(?:/|[?]|$)) vulnerability;
     ~^POST:/(?:GponForm/diag_Form|goform/set_prohibiting)(?:\?|$) vulnerability;
+    "~^SSTP_DUPLEX_POST:/sra_[{]BA195980-CD49-458b-9E23-C84EE0ADCD75[}]/(?:[?]|$)" vpn;
+    ~*^[^:]+:/shell/?(?:[?]|$) vulnerability;
+    ~*^[^:]+:/developmentserver/metadatauploader/?(?:[?]|$) vulnerability;
+    ~*^[^:]+:/device\.rsp/?(?:[?]|$) $tp_device_route;
+    ~*^[^:]+:/(?:wmf/base/images/(?:wisenet_logo_0\.png|wisenet_icon\.ico)|image/loginlogo-dh\.jpg)/?(?:[?]|$) cctv;
+    ~*^[^:]+:/api/config/?(?:[?]|$) apiConfig;
+    ~*^[^:]+:/rest/settings/?(?:[?]|$) restSettings;
+    ~*^[^:]+:/LAPI(?:/|[?]|$) lapi;
     default $tp_uri_route;
 }
 map $uri $tp_uri_route {
     default other;
+    ~*^/cgi-bin/luci(?:/|$) router;
+    ~*^/cgi-bin/home\.tcl/?$ adminScan;
+    ~*(^|/)cgi-bin(/|$) cgi;
     ~*(^|/)\.env([./]|$) env;
+    ~*(^|/)boaform(/|$) router;
+    ~*/wp-config\.php/?$ wordpress;
+    ~*\.(?:php|html)/?$ adminScan;
     ~*(^|/)\.(git|svn|hg)(/|$) vcs;
     /static/admin/javascript/hetong.js adminScan;
     /goform/set_prohibiting router;
-    ~*(^|/)boaform(/|$) router;
     ~*(^|/)(wp-|wordpress|xmlrpc\.php) wordpress;
-    ~*^/cgi-bin/luci(?:/|$) router;
-    ~*^/(?:cgi-bin/home\.tcl|version|api|sitecore/login|openapi\.json|weblogin\.cgi)/?$ adminScan;
+    ~*^/(?:version|api|sitecore/login|openapi\.json|weblogin\.cgi)/?$ adminScan;
     ~*^/(?:hudson|jenkins|phpmyadmin|manager/(?:html|text|status|jmxproxy)|actuator)(?:/|$) adminScan;
-    ~*(^|/)(phpmyadmin|adminer|phpinfo|actuator|cgi-bin|vendor/phpunit) tools;
+    ~*(^|/)(phpmyadmin|adminer|phpinfo|actuator|vendor/phpunit) tools;
     ~*(^|/)(etc/passwd|etc/shadow|proc/self|\.ssh/) system;
     ~^/admin(/|$) admin;
     / root;
@@ -25,12 +38,6 @@ map $uri $tp_uri_route {
 map $request_uri $tp_path {
     default -;
     ~^(?<tp_path_only>/[^?]*) $tp_path_only;
-}
-# Log only the first eight parameter names. Never interpolate raw arguments.
-map $args $tp_keys {
-    "" -;
-    default !;
-    "~^([A-Za-z0-9_.%+~-]{1,64})(?:=[^&]*)?(?:&([A-Za-z0-9_.%+~-]{1,64})(?:=[^&]*)?)?(?:&([A-Za-z0-9_.%+~-]{1,64})(?:=[^&]*)?)?(?:&([A-Za-z0-9_.%+~-]{1,64})(?:=[^&]*)?)?(?:&([A-Za-z0-9_.%+~-]{1,64})(?:=[^&]*)?)?(?:&([A-Za-z0-9_.%+~-]{1,64})(?:=[^&]*)?)?(?:&([A-Za-z0-9_.%+~-]{1,64})(?:=[^&]*)?)?(?:&([A-Za-z0-9_.%+~-]{1,64})(?:=[^&]*)?)?(?:&.*)?$" "$1,$2,$3,$4,$5,$6,$7,$8";
 }
 # Only presence matters. Never record the Authorization header.
 map $http_authorization $tp_auth {
@@ -43,6 +50,9 @@ map $http_content_length $tp_length {
 }
 js_import audit from /etc/nginx/tickerping-audit.js;
 js_set $tp_body audit.preview;
+# Never interpolate raw arguments into logs.
+js_set $tp_query audit.query;
+js_set $tp_device_route audit.deviceRoute;
 map $http_user_agent $tp_agent {
     "" -;
     "~^(?<tp_agent_prefix>.{1,256})" $tp_agent_prefix;
@@ -53,19 +63,29 @@ map $upstream_http_x_tp_reason $tp_reason {
     invalid_query invalid_query;
     dashboard_failed dashboard_failed;
 }
+map $uri $tp_scan_extension {
+    default 0;
+    ~*\.(?:php|html)/?$ 1;
+}
 map "$tp_route:$status:$tp_auth" $tp_record {
     default 0;
-    ~:401:0$ 0;
+    ~^(vulnerability|cctv|apiConfig|restSettings|lapi):401:0$ 1;
+    ~:401:0$ $tp_scan_extension;
     ~:(400|401|403|429|5[0-9][0-9]): 1;
-    ~^(env|vcs|wordpress|tools|system|router|adminScan|vulnerability): 1;
+    ~^(env|apiConfig|restSettings|lapi|vcs|wordpress|tools|system|router|adminScan|cgi|cctv|vpn|vulnerability): 1;
 }
 map $tp_record $tp_detail {
     default "";
-    1 " v2 $request_time $tp_length $tp_body $tp_reason:$request_id $request_method $tp_path $tp_keys $tp_agent";
+    1 " v2 $request_time $tp_length $tp_body $tp_reason:$request_id $request_method $tp_path $tp_query $tp_agent";
 }
 log_format tp_end '$pid $connection $request_id $status';
 log_format tp_security '$msec $remote_addr $tp_country $status $tp_route$tp_detail';
-# Empty keys bypass the other bucket. All paths still require Basic authentication.
+# Only locally enrolled serials with verified TLS chains receive a proxy proof.
+map "$ssl_client_verify:$ssl_client_serial" $tp_cert_proof {
+    default "";
+    include /etc/tickerping/mtls/*.map;
+}
+# Empty keys bypass the other bucket. All paths still require authentication.
 map $uri $tp_static_ip {
     default "";
     ~^/admin/(app\.(css|js)|flags/[a-z][a-z]\.svg)$ $binary_remote_addr;
@@ -76,12 +96,12 @@ map $tp_static_ip $tp_admin_ip {
 }
 limit_req_zone $tp_admin_ip zone=tp_admin_dynamic:1m rate=5r/s;
 limit_req_zone $tp_static_ip zone=tp_admin_static:1m rate=20r/s;
-# Port 80 stays local to nginx. Log only the sanitized preview, never raw bodies or query values.
+# Port 80 stays local to nginx. Log only the sanitized preview, never raw bodies or raw arguments.
 map "$status:$uri" $tp_http_record {
     default 1;
     ~^2[0-9][0-9]:/\.well-known/acme-challenge/ 0;
 }
-log_format tp_http '$msec $remote_addr $tp_country $status $tp_route v2http $request_time $tp_length $tp_body -:$request_id $request_method $tp_path $tp_keys $tp_agent';
+log_format tp_http '$msec $remote_addr $tp_country $status $tp_route v2http $request_time $tp_length $tp_body -:$request_id $request_method $tp_path $tp_query $tp_agent';
 server {
     listen 80 default_server;
     server_name _;
@@ -102,6 +122,7 @@ server {
     ssl_certificate /etc/letsencrypt/live/tickerping-ip/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/tickerping-ip/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
+    include /etc/tickerping/mtls/*.tls;
     server_tokens off;
     error_log syslog:server=unix:/run/tickerping-reasons.sock,tag=tp_err,nohostname info;
     access_log syslog:server=unix:/run/tickerping-reasons.sock,tag=tp_end,nohostname tp_end;
@@ -114,6 +135,7 @@ server {
         limit_req_status 429;
         limit_except POST { deny all; }
         proxy_set_header Host 127.0.0.1;
+        proxy_set_header X-TP-Cert-Proof $tp_cert_proof;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Geo-Country $tp_country;
         proxy_hide_header X-TP-Reason;
@@ -129,6 +151,7 @@ server {
         error_page 403 = @denied;
         limit_except GET { deny all; }
         proxy_set_header Host 127.0.0.1;
+        proxy_set_header X-TP-Cert-Proof $tp_cert_proof;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Geo-Country $tp_country;
         proxy_hide_header X-TP-Reason;

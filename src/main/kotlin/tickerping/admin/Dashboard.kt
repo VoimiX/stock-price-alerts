@@ -135,7 +135,12 @@ internal fun registerDashboard(server: HttpServer, admin: AdminConfig) {
             }
             val header = ex.requestHeaders.getFirst("Authorization").orEmpty()
             val ip = forwardedAddress(ex) ?: ex.remoteAddress.address
-            val result = if (header.isBlank()) 401 else failures.get(ip) { LoginBudget() }.check(System.nanoTime()) {
+            // nginx replaces this header on every admin route, including the ban endpoint.
+            val proof = ex.requestHeaders["X-TP-Cert-Proof"]?.singleOrNull()
+            val certified = admin.certificateProof != null && proof != null &&
+                ex.remoteAddress.address.isLoopbackAddress &&
+                MessageDigest.isEqual(admin.certificateProof.toByteArray(), proof.toByteArray())
+            val result = if (certified) 200 else if (header.isBlank()) 401 else failures.get(ip) { LoginBudget() }.check(System.nanoTime()) {
                 header.startsWith("Basic ", true) && MessageDigest.isEqual(auth, header.drop(6).toByteArray())
             }
             if (result == 429) return@use status(429)
@@ -166,8 +171,9 @@ internal fun registerDashboard(server: HttpServer, admin: AdminConfig) {
                         val activity = httpsActivity(page, errors, if (blocked) liveBlocks() else null)
                         val selected = if (ban) ex.requestHeaders.getFirst("X-Ban-IPs").split(",") else null
                         if (ban && activity["page"] != page) return@use status(409)
-                        if (errors || blocked) activity else webBans(activity, ex.requestHeaders.getFirst("X-Real-IP"), selected)
-                            ?: return@use status(409)
+                        val result = if (errors || blocked) activity else
+                            webBans(activity, ex.requestHeaders.getFirst("X-Real-IP"), selected) ?: return@use status(409)
+                        withTopBlocks(result)
                     } else if (path == "/admin/api/login-failures") {
                         val before = if (query == null) Long.MAX_VALUE else
                             query.takeIf { it.startsWith("before=") }?.substringAfter('=')?.toLongOrNull()

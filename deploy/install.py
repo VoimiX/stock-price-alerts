@@ -44,6 +44,7 @@ def render(data, trusted):
     for name, version in SETS.items():
         lines.append(f'    set {name} {{')
         lines.append(f'        type ipv{version}_addr')
+        lines.extend(['        counter', '        last'])
         addresses = []
         for raw in data[name]:
             ip = ipaddress.ip_address(raw)
@@ -64,7 +65,7 @@ def render(data, trusted):
             net = validate(raw)
             family = 'ip' if net.version == 4 else 'ip6'
             addr = net.network_address if net.num_addresses == 1 else net
-            target.append(f'        {family} saddr {addr}{suffix} counter drop')
+            target.append(f'        {family} saddr {addr}{suffix} counter last drop')
     return {name: '\n'.join(body + ['    }', '}', ''])
             for name, body in [('ip-deny.nft', lines), ('ssh-deny.nft', ssh)]}
 

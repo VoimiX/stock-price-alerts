@@ -16,6 +16,12 @@ main,.nav{width:min(1190px,93%);margin:auto}
 .ssh-networks{scroll-margin-top:12px}
 .ssh-networks .range button{padding:9px}
 .ssh-networks .range select{padding:6px 4px}
+.ssh-networks .block-filters button{gap:4px;justify-content:center;white-space:nowrap}
+.block-filters span{font-variant-numeric:tabular-nums;font-weight:500}
+@media(max-width:740px){
+    .block-toolbar>*{width:100%}
+    .ssh-networks .block-filters button{flex:1;flex-direction:column;gap:0;padding:5px 2px}
+}
 @media(min-width:741px){.logins td,.logins th{text-align:left;width:auto}}
 @media(max-width:740px){.logins td:before{flex:none}.logins td{text-align:right}.logins bdi{min-width:0}}
 .brand{font-size:21px;font-weight:750;letter-spacing:-.7px;gap:10px}
@@ -159,6 +165,9 @@ footer{padding:22px 0 34px;font-size:12px}
 .ban-detail{position:relative;display:block}
 .ban-trigger{display:block;width:100%;padding:3px 0;text-align:inherit;min-height:44px}
 .ban-trigger b{display:block}
+.packet-count .ban-detail{display:inline-block}
+.packet-count .ban-trigger{min-width:32px;min-height:28px;margin:-4px 0;color:var(--blue);text-decoration:underline dotted;text-underline-offset:4px;cursor:help}
+.packet-count [role=tooltip]{line-height:1.5}
 .ban-trigger svg{vertical-align:-2px;color:var(--gray)}
 .ban-detail [role=tooltip]{position:absolute;z-index:3;right:0;bottom:100%;width:max-content;max-width:min(240px,75vw);padding:8px 12px;border-radius:8px;background:#152341;color:white;font-size:13px;font-weight:500;box-shadow:0 3px 12px #14234526;text-align:left}
 .ssh-rules{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;background:white;border:1px solid #e1e8f3;border-radius:16px;padding:18px}
@@ -174,6 +183,20 @@ footer{padding:22px 0 34px;font-size:12px}
     .security .cards>:last-child{grid-column:1/-1}
 }
 .security .pair{margin:0;align-items:start}
+@media(min-width:1101px){.security .ip-ranking{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}}
+@media(max-width:1100px){.security .ip-ranking{grid-template-columns:minmax(0,1fr)}}
+.ip-ranking .top-block small{display:block;font-size:12px}
+.ip-ranking .top-block time{overflow-wrap:normal}
+.ip-ranking .request-ip{min-width:0}
+.ip-ranking .ip-last .ban-detail{max-width:100%}
+.ip-ranking .ip-last .ban-trigger{width:auto;max-width:100%;text-align:inherit;overflow-wrap:anywhere;color:var(--blue);text-decoration:underline dotted;text-underline-offset:4px}
+.ip-last [role=tooltip].below{top:100%;bottom:auto}
+@media(min-width:741px){
+    .ip-ranking th{white-space:nowrap}
+    .ip-ranking td .country{overflow-wrap:normal}
+    .ip-ranking article:first-child td:last-child{width:12em}
+}
+@media(max-width:740px){.ip-ranking .request-ip{text-align:right}}
 .country-share{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:7px 10px;margin-top:18px;font-size:14px;overflow-wrap:anywhere}
 .country-share .country{display:flex}
 .country-share b{font-variant-numeric:tabular-nums;font-weight:600}
@@ -262,7 +285,10 @@ footer{padding:22px 0 34px;font-size:12px}
 .web-rules td:first-child{overflow-wrap:anywhere}
 @media(max-width:740px){
     .ban-totals>*>tr>td,.ban-totals>*>tr>th{padding:9px 2px}
-    .ban-category button{gap:4px}
+    .ban-category button{gap:4px;max-width:100%;overflow-wrap:anywhere}
+    .ban-totals>thead th:nth-child(2){width:23%}
+    .ban-totals>thead th:last-child{width:18%}
+    .ban-category td:nth-child(2){white-space:normal;overflow-wrap:anywhere}
     .web-rules td{gap:6px;flex-wrap:wrap}
     .web-rules td bdi{margin-left:auto}
     .web-rules td:last-child{font-size:13px}

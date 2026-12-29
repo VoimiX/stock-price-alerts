@@ -29,6 +29,26 @@ private fun firewall(request: Map<String, Any>): Map<String, List<String>> {
     }
 }
 
+// Look up the global ranking after any page action, without changing its selection or cached rows.
+internal fun withTopBlocks(
+    activity: Map<String, Any>,
+    lookup: (List<String>) -> com.fasterxml.jackson.databind.JsonNode = {
+        exchange(mapOf("topStatus" to it), 8192).required("statuses")
+    }
+): Map<String, Any> {
+    val ips = (activity["ips"] as? List<*>)?.filterIsInstance<Map<*, *>>()
+        ?.mapNotNull { it["ip"] as? String }?.distinct()?.take(10).orEmpty()
+    if (ips.isEmpty()) return activity
+    return try {
+        val statuses = lookup(ips)
+        require(statuses.isObject)
+        activity + ("ipBlocks" to statuses)
+    } catch (e: Exception) {
+        log.warn("Статус блокировок для топ-10 IP недоступен", e)
+        activity
+    }
+}
+
 internal fun liveBlocks(): BlockIndex {
     val networks = exchange(mapOf("webSnapshot" to true), 1_048_576).required("addresses")
     require(networks.isObject)

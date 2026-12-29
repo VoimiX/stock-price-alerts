@@ -6,7 +6,7 @@ import tickerping.market.Market
 import tickerping.ranking.TopPeriod
 
 internal const val defaultDailyThreshold = "2"
-internal class AdminConfig(val user: String, val password: String)
+internal class AdminConfig(val user: String, val password: String, val certificateProof: String? = null)
 internal class DatabaseConfig(val url: String, val password: String?)
 internal class TelegramConfig(val token: String, val adminId: Long, val gatewaySecret: String? = null)
 internal class MonitoringConfig(
@@ -57,7 +57,11 @@ internal class AppConfig(
             val password = env["ADMIN_PASSWORD"].orEmpty()
             val admin = if (user.isEmpty() && password.isEmpty()) null else {
                 require(user.isNotBlank() && ':' !in user && password.isNotBlank()) { "Invalid admin credentials" }
-                AdminConfig(user, password)
+                val proof = env["ADMIN_CERT_PROOF"]
+                require(proof == null || (bind == "127.0.0.1" && proof.matches(Regex("[a-f0-9]{64}")))) {
+                    "Certificate login requires loopback binding and a dedicated 64-digit hex proof"
+                }
+                AdminConfig(user, password, proof)
             }
             return AppConfig(
                 DatabaseConfig(url, env["POSTGRES_PASSWORD"]), telegram,

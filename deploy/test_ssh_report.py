@@ -45,6 +45,31 @@ class ReportTest(unittest.TestCase):
             self.assertEqual((5, start + 604800), (row['banCount'], row['bannedUntil']))
             self.assertIsNone(ban_details(line.replace('18 17:', '18 18:'), path)['2001:db8::1'][1])
 
+    @patch('ssh_report.time.time', return_value=200000.25)
+    @patch('ssh_report.subprocess.check_output')
+    def test_packet_dates(self, nft, clock):
+        def rule(src, last):
+            match = dict(op='==', left=dict(payload=dict(protocol='ip', field='saddr')), right=src)
+            return dict(rule=dict(chain='inbound', expr=[dict(match=match), dict(counter=dict(packets=9)),
+                                                         dict(last=last), dict(drop=None)]))
+        members = [dict(elem=dict(val=ip, counter=dict(packets=count)))
+                   for ip, count in [('192.0.2.1', 4), ('192.0.2.2', 8), ('192.0.2.3', 0)]]
+        entries = [dict(set=dict(name='blocked', stmt=[dict(counter=None), dict(last=None)], elem=members)),
+                   rule('@blocked', dict(used=2000)), rule(dict(prefix=dict(addr='198.51.100.0',len=24)),dict(used=10750)),
+                   rule('203.0.113.1', None)]
+        raw = json.dumps(dict(nftables=entries))
+        nft.side_effect = [json.dumps(dict(nftables=[])), raw,
+                           '192.0.2.1 counter packets 4 bytes 123 last used 125s, '
+                           '192.0.2.2 counter packets 8 bytes 200 last used never, '
+                           '192.0.2.3 counter packets 0 bytes 0 last used 0s']
+        data = dict(sources=[])
+        add_subnets(data)
+        self.assertEqual([199875, None, None, 199989, None],
+                         [r.get('lastPacket') for r in data['subnets']])
+        nft.side_effect = [json.dumps(dict(nftables=[])), raw, OSError()]
+        add_subnets(data)
+        self.assertEqual([4,8,0,9,9], [r['packets'] for r in data['subnets']])
+
     @patch('ssh_report.subprocess.check_output')
     def test_all_ports_and_single_ips(self, nft):
         prefix = dict(prefix=dict(addr='192.0.2.0', len=24))

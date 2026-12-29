@@ -11,7 +11,8 @@ def snapshot(entries):
     for item in entries:
         if 'set' in item:
             group = item['set']
-            data[group['name']] = sorted(str(ipaddress.ip_address(a)) for a in group.get('elem', []))
+            addresses = (a['elem']['val'] if isinstance(a, dict) else a for a in group.get('elem', []))
+            data[group['name']] = sorted(str(ipaddress.ip_address(a)) for a in addresses)
         if 'rule' not in item:
             continue
         rule = item['rule']

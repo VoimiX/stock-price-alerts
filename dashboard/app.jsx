@@ -248,7 +248,7 @@ function LoginFailures({updated}){
 const sections=['','messages','users','system','gateway','security']
 const reportTabs=['#ssh','#firewall','#blocks']
 const currentTab=()=>['#logins','#traffic'].includes(location.hash)||reportTabs.includes(location.hash)?5:Math.max(0,sections.indexOf(location.hash.slice(1)))
-const reasons={vulnerability:'Уязвимость',adminScan:'Сканирование админок',http:'Запрос по HTTP',router:'Панели роутеров',auth:'Неудачная авторизация',forbidden:'Доступ запрещён',server:'Ошибка сервера',badRequest:'Некорректный запрос',env:'Файлы .env',vcs:'Поиск файлов VCS (Git, SVN, etc.)',wordpress:'WordPress',tools:'Служебные панели',system:'Системные файлы',rate:'Превышение лимита'}
+const reasons={config:'Конфигурационные файлы',vulnerability:'Уязвимость',adminScan:'Сканирование админок',cgi:'Сканирование CGI',cctv:'Сканирование CCTV',vpn:'Сканирование VPN',http:'Запрос по HTTP',router:'Панели роутеров',auth:'Неудачная авторизация',forbidden:'Доступ запрещён',server:'Ошибка сервера',badRequest:'Некорректный запрос',env:'Файлы .env',vcs:'Поиск файлов VCS (Git, SVN, etc.)',wordpress:'WordPress',tools:'Служебные панели',system:'Системные файлы',rate:'Превышение лимита'}
 const hourLabel=t=>time(t*1000).slice(0,5)
 
 function Traffic({data}){
@@ -274,7 +274,15 @@ function Traffic({data}){
     </article>
 }
 
-// Only match exact method/path pairs. Links come from reviewed rules, never from request data.
+// Match reviewed request signatures. Links come from reviewed rules, never from request data.
+const nemesIis={id:'CVE-2026-142748',device:'NemesIIS · Microsoft IIS / ASP.NET',
+    url:'https://www.microsoft.com/en-us/security/blog/2026/12/11/critical-asp-net-iis-vulnerabilities-exploitation-mitigation-Microsoft-defender-guidance/'}
+const shellRule={id:'CVE-2016-20016',device:'MVPower DVR · JAWS',
+    url:'https://www.cve.org/CVERecord?id=CVE-2016-20016'}
+const tbkDvr={id:'CVE-2024-3721',device:'Видеорегистратор (DVR)',
+    url:'https://www.cve.org/CVERecord?id=CVE-2024-3721'}
+const sapUploader={id:'CVE-2025-31324',device:'SAP NetWeaver Visual Composer',
+    url:'https://nvd.nist.gov/vuln/detail/CVE-2025-31324'}
 const vulnerabilityRules=[
     {method:'POST',path:'/GponForm/diag_Form',id:'CVE-2018-10562',device:'DASAN GPON',
         url:'https://github.com/advisories/GHSA-6x97-cqx6-mvmq'},
@@ -283,13 +291,39 @@ const vulnerabilityRules=[
 ]
 
 const banReasons={
+    distributed:'Распределённое сканирование — 4 разных IP из одной /24 за 24 часа',
     ports:'Сканирование портов — 5 портов за сутки',
+    lapi:'Сканирование CCTV · /LAPI/',
+    ptzConfig:'Сканирование CCTV · настройки PTZ',
+    apiConfig:'Поиск конфигурационных файлов · /api/config',
+    restSettings:'Поиск конфигурационных файлов · /rest/settings',
     env:'Поиск конфигурационных файлов',
     wordpress:'Поиск конфигурационных файлов',
     router:'Сканирование панелей роутеров',
-    adminScan:'Сканирование админок',
+    adminScan:'Сканирование админок',cgi:'Сканирование CGI',cctv:'Сканирование CCTV',vpn:'Сканирование VPN',
     vulnerability:'Попытка эксплуатации уязвимости',
     vcs:reasons.vcs
+}
+
+function topIpRow(row,block){
+    const address=<span className="request-ip" key={row.ip}>
+        {row.lastRequest?<span className="ip-last"><DetailTip clickOnly
+            label={row.ip+' · Последнее обращение'}
+            text={'Последнее обращение · '+moscowDateTime.format(row.lastRequest*1000)+' МСК'}>
+            <bdi>{row.ip}</bdi>
+        </DetailTip></span>:<bdi>{row.ip}</bdi>}
+        {block?.blocked&&<BlockedIcon automatic={block.automatic} reason={block.banReason}/>}
+    </span>
+    let status='Нет данных'
+    if(block?.blocked===false)status='Нет'
+    if(block?.blocked){
+        const date=block.bannedAt&&new Date(block.bannedAt*1000)
+        status=<span className="top-block">
+            {date?<time dateTime={date.toISOString()}>{moscowDateTime.format(date)}</time>:'Дата неизвестна'}
+            {block.subnet&&<small>Подсеть {block.subnet}</small>}
+        </span>
+    }
+    return [address,<Country code={row.country}/>,fmt(row.count),status]
 }
 
 function BlockedIcon({automatic,reason}){
@@ -300,6 +334,35 @@ function BlockedIcon({automatic,reason}){
     return <span title="Заблокирован на всех портах" role="img" aria-label="Заблокирован на всех портах"><Ban size={15} aria-hidden="true"/></span>
 }
 
+const bodyNotes={
+    legacy:'Причина скрытия не записана в старом журнале.',
+    invalid:'Не удалось прочитать запись журнала.',
+    large:'Тело превышает лимит 8 КБ.',
+    json:'Не удалось разобрать JSON.',
+    form:'Не удалось разобрать поля формы.',
+    sensitive:'Строка похожа на секрет.',
+    format:'Формат тела не поддерживается.',
+    depth:'Слишком много уровней вложенности.',
+    error:'Ошибка обработки тела в nginx.',
+    blank:'Тело содержит только пробельные символы.',
+    masked:'Возможные секреты заменены на ***.',
+    tags:'Сохранены только теги без атрибутов и текста.',
+    short:'Показано начало тела в пределах 2 КБ.'
+}
+function bodyDetails(r){
+    const reason=r.bodyReason
+    if(!reason&&r.body==='binary') return 'Двоичные данные пропущены'
+    if(!reason&&r.body==='hidden') return <>Содержимое скрыто. {bodyNotes.legacy}</>
+    const [kind,short]=reason?.split('_')||[]
+    const note=bodyNotes[kind]
+    if(kind==='shape'&&r.body) return <>{r.body}<br/><small>
+        Показана структура запроса.{r.body.includes('***')&&' Скрытые значения заменены на ***.'}
+        {r.body.endsWith('...')&&' Запись сокращена.'}
+    </small></>
+    if(!note) return r.body||(r.bodyBytes===0?'Пустое':'Недоступно')
+    const visible=['masked','tags','short'].includes(kind)
+    return <>{visible?r.body:'Содержимое скрыто.'}<br/><small>{note}{short&&' '+bodyNotes.short}</small></>
+}
 function RequestLog({rows,server,bans,onBan,busy,message,blockedOnly,onFilter,loading,filterError}){
     const causes={
         plain_http:'На HTTPS-порт пришёл обычный HTTP-запрос',
@@ -347,20 +410,33 @@ function RequestLog({rows,server,bans,onBan,busy,message,blockedOnly,onFilter,lo
             <thead><tr>{cols.map(c=><th key={c}>{c}</th>)}</tr></thead>
             {rows.map((r,i)=>{
                 const key=JSON.stringify([i,r])
-                const rule=vulnerabilityRules.find(v=>v.method===r.method && v.path===r.path)
+                const rule=r.vulnerability===tbkDvr.id?tbkDvr:r.vulnerability==='NemesIIS'?nemesIis:
+                    /^\/developmentserver\/metadatauploader\/?$/i.test(r.path)?sapUploader:
+                    /^\/shell\/?$/i.test(r.path)?shellRule:vulnerabilityRules.find(v=>v.method===r.method && v.path===r.path)
                 const expanded=key===opened
-                const params=r.parametersKnown?r.parameters.map(k=>k+'=•••').join(' & ')||'Нет':'Нет данных'
-                const body=r.body==='hidden'?'Содержимое скрыто':r.body==='binary'?'Двоичные данные пропущены':r.body||(r.bodyBytes===0?'Пустое':'Недоступно')
+                const params=r.parameterPreview || (r.parametersKnown?r.parameters.join(', ')||'Нет':'Нет данных')
                 const details=[['Метод',r.method],['Путь',r.path],['Параметры',params],['User-Agent',r.userAgent],
                     ['Обработка',r.durationMs==null?null:fmt(r.durationMs)+' мс'],
                     ['Размер по заголовку',r.bodyBytes==null?null:fmt(r.bodyBytes)+' Б'],
-                    ['Тело запроса',body],['Причина',causes[r.reason]||statuses[r.status]||
-                        (r.kind==='env' && r.status===404 ? 'Попытка получить конфиг окружения. Доступ не предоставлен.' :
+                    ['Тело запроса',bodyDetails(r)],['Причина',causes[r.reason]||statuses[r.status]||
+                        (r.kind==='cctv' && /^\/lapi\/v1\.0\/ptz\/customprotocal\/configuration\/?$/i.test(r.path) ? 'Запрошена настройка управления поворотной камерой (PTZ).' :
+                        r.kind==='cctv' && /^\/lapi(?:\/|$)/i.test(r.path) ? 'Обращение к API системы видеонаблюдения (LAPI).' :
+                        r.kind==='cctv' ? 'Запрошен ресурс веб-интерфейса камеры или видеорегистратора.' :
+                        r.kind==='cgi' ? 'Обращение к каталогу CGI-скриптов.' :
+                        r.kind==='vpn' ? 'Запрос на установку VPN-туннеля SSTP.' :
+                        r.kind==='config' && r.status===404 ? 'Запрошены настройки сервера. Доступ не предоставлен.' :
+                        r.kind==='env' && r.status===404 ? 'Попытка получить конфиг окружения. Доступ не предоставлен.' :
                             r.protocol==='HTTP' && r.status===404 ? 'На порту 80 доступна только проверка сертификата.' : 'Причина не зафиксирована')]]
-                if(rule) details.push(
-                    ['Уязвимость',<a href={rule.url} target="_blank" rel="noopener noreferrer">{rule.id}</a>],
-                    ['Устройство',rule.device],
-                    ['Совпадение','Совпали метод и путь запроса. Эксплуатация не подтверждена.']
+                if(rule) details.push(['Уязвимость',<a href={rule.url} target="_blank" rel="noopener noreferrer">{rule.id}</a>])
+                if(rule===tbkDvr) details.push(
+                    ['Оборудование',rule.device],['Производитель','TBK'],['Модели','DVR-4104, DVR-4216'],
+                    ['Тип','Инъекция команд ОС'],
+                    ['Совпадение','Совпали путь и имена параметров. Эксплуатация не подтверждена.'],
+                    ['Реакция','Бессрочный автобан на всех портах, кроме защищённых IP.']
+                )
+                else if(rule) details.push(
+                    [(rule===nemesIis||rule===sapUploader)?'ПО':'Устройство',rule.device],
+                    ['Совпадение',rule===nemesIis?'В пути запроса обнаружены признаки NemesIIS. Эксплуатация не подтверждена.':(rule===shellRule||rule===sapUploader)?'Совпал путь запроса. Эксплуатация не подтверждена.':'Совпали метод и путь запроса. Эксплуатация не подтверждена.']
                 )
                 return <tbody key={key} onKeyDown={e=>{if(e.key==='Escape')open(null)}}>
                     <tr className="request-row" onClick={()=>open(expanded?null:key)}>
@@ -379,7 +455,9 @@ function RequestLog({rows,server,bans,onBan,busy,message,blockedOnly,onFilter,lo
                         <dl>{details.map(([title,value])=><div key={title}>
                             <dt>{title}</dt><dd><bdi>{value||'Нет данных'}</bdi></dd>
                         </div>)}</dl>
-                        {r.parameters?.length>0&&<small>Показаны имена первых 8 параметров. Значения не сохраняются.</small>}
+                        {r.parameters?.length>0&&!r.parameterPreview&&<small>В этой записи сохранились только имена параметров.</small>}
+                        {r.parameterPreview?.includes('=***')&&<small>Значения с *** скрыты при записи в журнал.</small>}
+                        {r.parametersTruncated&&<small>Показана часть параметров URL.</small>}
                     </td></tr>}
                 </tbody>
             })}
@@ -593,9 +671,9 @@ function Security({updated}){
             </div>}
             <small>Нажмите на строку, чтобы увидеть подробности. {server?'Ошибки сервера учитываются отдельно.':'Учитываются HTTP 400, отказы входа с переданными учётными данными, 403, 429 и обращения к типовым путям сканирования. Это не доказывает атаку.'}</small>
             {data.limited&&<small>Рейтинг IP ограничен первыми 50 000 адресами.</small>}
-            <div className="pair">
-                <Table title="Топ-10 IP" cols={['IP-адрес','Страна','Запросы']}
-                    rows={data.ips.map(r=>[r.ip,<Country code={r.country}/>,fmt(r.count)])}/>
+            <div className="pair ip-ranking">
+                <Table title="Топ-10 IP" cols={['IP-адрес','Страна','Запросы','Блокировка, МСК']}
+                    rows={data.ips.map(r=>topIpRow(r,data.ipBlocks?.[r.ip]))}/>
                 <CountryShares countries={data.countries} total={data.total}/>
             </div>
             <small>Страна по IP · <a href="https://db-ip.com/" target="_blank" rel="noreferrer">IP Geolocation by DB-IP</a></small>
@@ -629,24 +707,32 @@ function BlockTarget({cidr,size,automatic,banReason}){
 const blocksPerPage=15
 const banCategories={
     ports:'Сканирование портов',router:'Панели роутеров',admin:'Сканирование админок',
-    vcs:'Поиск файлов VCS',config:'Конфигурационные файлы',vulnerability:'Уязвимости',
+    vcs:'Поиск файлов VCS',config:'Конфигурационные файлы',vulnerability:'Уязвимости',cgi:'Сканирование CGI',cctv:'Сканирование CCTV',vpn:'Сканирование VPN',
     unknown:'Причина не установлена'
 }
 
-function BanCategory({group,total}){
+function BanRow({title,count,share,children}){
     const [open,toggle]=useState(false)
     const id=useId()
-    const {key,ips,rules,last}=group
-    const share=total?100*ips/total:0
     return <tbody>
         <tr className="ban-category" onClick={()=>toggle(!open)}>
             <td><button type="button" aria-expanded={open} aria-controls={id}>
-                <ChevronRight size={16} aria-hidden="true"/>{banCategories[key]}
+                <ChevronRight size={16} aria-hidden="true"/>{title}
             </button></td>
-            <td>{fmt(ips)}</td>
-            <td>{share>0&&share<0.05?'<0,1':fmt(Math.round(share*10)/10)}%</td>
+            <td>{count}</td>
+            <td>{share}</td>
         </tr>
         <tr hidden={!open} id={id} className="ban-breakdown"><td colSpan={3}>
+            {children}
+        </td></tr>
+    </tbody>
+}
+
+function BanCategory({group,total}){
+    const {key,ips,rules,last}=group
+    const share=total?100*ips/total:0
+    return <BanRow title={banCategories[key]} count={fmt(ips)}
+        share={(share>0&&share<0.05?'<0,1':fmt(Math.round(share*10)/10))+'%'}>
             {rules?<div className="logins web-rules">
                 <Table title={banCategories[key]} cols={['Правило','Срабатывания','Заблокировано IP','Последнее, МСК']}
                     rows={[...rules].sort((a,b)=>b.ips-a.ips||b.hits-a.hits).map(r=>
@@ -655,26 +741,61 @@ function BanCategory({group,total}){
             </div>:key==='ports'?<div>5 разных портов за 24 часа с одного IP.
                 {last&&<small>Последний бан в журнале · {incidentTime(last)} МСК</small>}
             </div>:'В журнале недостаточно данных для определения правила.'}
-        </td></tr>
-    </tbody>
+    </BanRow>
 }
 
-function AutobanSummary({stats}){
+function AutobanSummary({data}){
+    const stats=data.autoban
     if(!stats?.groups)return <small role="alert">Статистика автобанов недоступна</small>
     return <article className="autoban">
         <h2>Общая эффективность автобана</h2>
         <table className="ban-totals" aria-label="Общая эффективность автобана">
             <thead><tr><th>Категория</th><th>IP</th><th>Доля</th></tr></thead>
             {stats.groups.map(g=><BanCategory key={g.key} group={g} total={stats.total}/>)}
+            <DistributedBlocks data={data}/>
             <tfoot><tr><td>Всего</td><td>{fmt(stats.total)}</td><td>{stats.total?'100%':'0%'}</td></tr></tfoot>
         </table>
-        <small>Учтены уникальные IP с действующим бессрочным автобаном.</small>
+        <small>В итог и доли входят только индивидуальные автобаны IP.</small>
     </article>
 }
 
+function DistributedBlocks({data}){
+    const rows=(data.subnets||[]).filter(n=>n.banReason==='distributed').sort((a,b)=>b.bannedAt-a.bannedAt)
+    const unit={one:'подсеть',few:'подсети',many:'подсетей'}[addressForms.select(rows.length)]
+    return <BanRow title="Распределённое сканирование" share="—"
+        count={data.fullRulesUnavailable?'—':fmt(rows.length)+' '+unit}>
+        <div className="logins web-rules">
+            <small>4 разных IP из одной /24 получили автобан за 24 часа. Подсеть заблокирована бессрочно на всех портах.</small>
+            {data.fullRulesUnavailable?<small>Нет данных файрвола</small>:
+                <Table title="Бессрочные блокировки подсетей" cols={['Подсеть','Страна','Блокировка, МСК','Порты']}
+                    rows={rows.map(n=>[<bdi>{n.cidr}</bdi>,<Country code={n.country}/>,incidentTime(n.bannedAt),'Все порты'])}
+                    empty="По этому правилу подсетей пока нет"/>}
+        </div>
+    </BanRow>
+}
+
+const moscowDateTime=new Intl.DateTimeFormat('ru-RU',{
+    timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',year:'numeric',
+    hour:'2-digit',minute:'2-digit',second:'2-digit'
+})
+function DroppedPackets({packets,lastPacket}){
+    if(!(packets>0))return fmt(packets)
+    const text=lastPacket?'Последний пакет · '+moscowDateTime.format(lastPacket*1000)+' МСК':
+        'Время последнего пакета ещё не зафиксировано'
+    return <span className="packet-count"><DetailTip text={text}>{fmt(packets)}</DetailTip></span>
+}
+
 function PermanentBlocks({data}){
-    const rules=data.subnets||[]
+    const [filter,setFilter]=useState('all')
     const [page,setPage]=useState(1)
+    const networks=[],hosts=[]
+    for(const rule of data.subnets||[]){
+        if(rule.size>1) networks.push(rule)
+        else hosts.push(rule)
+    }
+    const rules=filter==='networks'?networks:filter==='hosts'?hosts:[...networks,...hosts]
+    const filters=[['all','Все',networks.length+hosts.length],['networks','Подсети',networks.length],['hosts','IP-адреса',hosts.length]]
+    const empty=filter==='networks'?'Нет заблокированных подсетей':filter==='hosts'?'Нет отдельно заблокированных IP-адресов':'Бессрочных блокировок нет'
     const panel=useRef(null)
     const pages=Math.max(1,Math.ceil(rules.length/blocksPerPage))
     const current=Math.min(page,pages)
@@ -698,10 +819,16 @@ function PermanentBlocks({data}){
     return <div className="logins ssh-networks" ref={panel}>
         {data.fullRulesUnavailable&&<small role="alert">Нет данных о блокировках на всех портах.</small>}
         {data.sshRulesUnavailable&&<small role="alert">Нет данных о правилах только для SSH.</small>}
-        {pager}
-        <Table key={current} title="Бессрочные блокировки" cols={['Подсеть или IP','Страна','Порты','Отброшено пакетов']}
-            rows={visible.map(n=>[<BlockTarget cidr={n.cidr} size={n.size} automatic={n.automatic} banReason={n.banReason}/>,<Country code={n.country}/>,n.allPorts?'Все порты':'TCP/22',fmt(n.packets)])}
-            empty={data.subnets==null||data.fullRulesUnavailable||data.sshRulesUnavailable?'Данные nftables неполные':'Бессрочных блокировок нет'}/>
+        <div className="split block-toolbar">
+            {data.subnets&&<div className="range block-filters" role="group" aria-label="Тип бессрочной блокировки">
+                {filters.map(([key,label,count])=><button key={key} aria-pressed={filter===key}
+                    onClick={()=>{setFilter(key);setPage(1)}}>{label} <span>({fmt(count)})</span></button>)}
+            </div>}
+            {pager}
+        </div>
+        <Table key={filter+current} title="Бессрочные блокировки" cols={['Подсеть или IP','Страна','Порты','Отброшено пакетов']}
+            rows={visible.map(n=>[<BlockTarget cidr={n.cidr} size={n.size} automatic={n.automatic||n.banReason==='distributed'} banReason={n.banReason}/>,<Country code={n.country}/>,n.allPorts?'Все порты':'TCP/22',<DroppedPackets key={n.cidr} packets={n.packets} lastPacket={n.lastPacket}/>])}
+            empty={data.subnets==null||data.fullRulesUnavailable||data.sshRulesUnavailable?'Данные nftables неполные':empty}/>
         {pager}
         {!!rules.length&&<small>Пакеты с момента загрузки правила. Прочерк означает, что отдельного счётчика для адреса нет.</small>}
     </div>
@@ -774,7 +901,7 @@ function BanDetail({ban}){
     </DetailTip>
 }
 
-function DetailTip({label,text,children}){
+function DetailTip({label,text,children,clickOnly=false}){
     const [open,show]=useState(false)
     const id=useId(),target=useRef(null)
     useLayoutEffect(()=>{
@@ -783,13 +910,14 @@ function DetailTip({label,text,children}){
         const place=()=>{
             tip.style.transform=''
             const {left,right}=tip.getBoundingClientRect()
+            if(clickOnly)tip.classList.toggle('below',target.current.getBoundingClientRect().top<tip.offsetHeight+8)
             const offset=Math.max(8-left,Math.min(0,document.documentElement.clientWidth-8-right))
             tip.style.transform='translateX('+offset+'px)'
         }
         place()
         window.addEventListener('resize',place)
         return ()=>window.removeEventListener('resize',place)
-    },[open])
+    },[open,text,label,clickOnly])
     useEffect(()=>{
         if(!open)return
         const outside=e=>{if(!target.current?.contains(e.target))show(false)}
@@ -802,10 +930,11 @@ function DetailTip({label,text,children}){
         }
     },[open])
     return <span className="ban-detail" ref={target}
-        onPointerEnter={e=>{if(e.pointerType==='mouse')show(true)}}
-        onPointerLeave={e=>{if(e.pointerType==='mouse')show(false)}}>
+        onPointerEnter={e=>{if(!clickOnly&&e.pointerType==='mouse')show(true)}}
+        onPointerLeave={e=>{if(!clickOnly&&e.pointerType==='mouse')show(false)}}>
         <button type="button" className="ban-trigger" aria-label={label} aria-describedby={id}
-            onFocus={e=>{if(e.target.matches(':focus-visible'))show(true)}} onBlur={()=>show(false)}
+            aria-expanded={clickOnly?open:undefined}
+            onFocus={e=>{if(!clickOnly&&e.target.matches(':focus-visible'))show(true)}} onBlur={()=>show(false)}
             onClick={e=>{e.stopPropagation();show(!open)}}>
             {children}
         </button>
@@ -838,7 +967,7 @@ function SecurityReport({updated,tab}){
     if(tab==='#blocks')return <section className="ssh">
         <small>Данные на {incidentTime(data.asOf)} МСК · Сбор раз в 2 минуты</small>
         {(error||Date.now()/1000-data.asOf>300)&&<div role="alert">Сводка устарела. Показаны последние доступные данные.</div>}
-        <AutobanSummary stats={data.autoban}/>
+        <AutobanSummary data={data}/>
         <PermanentBlocks data={data}/>
     </section>
     if(tab==='#firewall')return <Firewall report={data} error={error}/>

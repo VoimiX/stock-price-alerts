@@ -35,6 +35,47 @@ class HttpsActivityTest {
         }
     }
 
+    @Test fun rankingUsesLatestRequestPerIpAcrossRotationsAndFilters() {
+        val dir = Files.createTempDirectory("tp-top-last")
+        try {
+            Files.write(dir.resolve("access.log.1"), listOf(
+                "99999.100 192.0.2.1 FR 200 admin",
+                "99996.100 2001:db8::1 DE 404 other v2http 0.000 - - - GET / - Browser"
+            ))
+            Files.write(dir.resolve("access.log"), listOf(
+                "99998.800 192.0.2.1 FR 404 env v2http 0.000 - - - GET /.env - Browser",
+                "99997.000 2001:db8::1 DE 400 other",
+                "100001.000 192.0.2.1 FR 200 admin",
+                "13600.000 192.0.2.2 FR 200 admin"
+            ))
+            val blocks = tickerping.admin.BlockIndex(mapOf("192.0.2.1" to "env"))
+            for (filter in listOf(null, blocks)) {
+                val data = readActivity(dir, 100000, end = 1, blocks = filter)
+                val ips = (data["ips"] as List<*>).map { it as Map<*, *> }
+                assertEquals(mapOf("192.0.2.1" to 99999L, "2001:db8::1" to 99997L),
+                    ips.associate { it["ip"] as String to it["lastRequest"] as Long })
+                assertTrue(ips.all { it["count"] == 2 })
+            }
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun rankingStatusIsIndependentOfPageSelectionAndCache() {
+        val top = (1..10).map { "192.0.2.$it" }
+        val activity = mapOf("ips" to top.map { mapOf("ip" to it) },
+            "recent" to listOf(mapOf("ip" to "192.0.2.99")))
+        val result = tickerping.admin.withTopBlocks(activity) { ips ->
+            assertEquals(top, ips)
+            tickerping.http.json.readTree("""{"192.0.2.1":{"blocked":true,"bannedAt":123}}""")
+        }
+        assertTrue("ipBlocks" in result)
+        assertFalse("ipBlocks" in activity)
+        assertEquals(activity["recent"], result["recent"])
+        assertEquals(activity, tickerping.admin.withTopBlocks(activity) { error("offline") })
+        assertNull(tickerping.admin.webBans(activity, "192.0.2.98", top.take(1)) { fail("unexpected ban") })
+    }
+
     @Test fun onlyBanVisibleUnprotectedAddresses() {
         val data = mapOf("recent" to listOf(mapOf("ip" to "a"), mapOf("ip" to "a"),
             mapOf("ip" to "b", "operator" to true), mapOf("ip" to "c"),
@@ -60,6 +101,153 @@ class HttpsActivityTest {
             assertEquals(2, readActivity(dir, 100000)["authChallenges"])
             assertEquals(2, readActivity(dir, 100000, 1)["authChallenges"])
             assertEquals(0, readActivity(dir, 200000)["authChallenges"])
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun nemesIisMatchesLegacyHttpAndNewHttpsPathsOnly() {
+        val dir = Files.createTempDirectory("tp-nemes")
+        try {
+            val variant = "/WScript.Shell/X-Cmd/Windows/WinSxS/test_aspnet_webadmin/default.aspx/"
+            val path = "/test/NEMESIIS-RCE/test/System.Environment.MachineName"
+            Files.writeString(dir.resolve("access.log"), listOf(
+                "other v2http 0.000 - - - GET $variant - Browser",
+                "vulnerability v2 0.000 - - - GET $variant - Browser",
+                "other v2http 0.000 - - - GET $path - Browser",
+                "vulnerability v2 0.000 - - - GET $path - Browser",
+                "other v2http 0.000 - - - GET / - $path"
+            ).joinToString("\n") { "99999.100 ::1 FI 404 $it" })
+            val rows = readActivity(dir, 100000)["recent"] as List<*>
+            assertEquals(listOf("http", "vulnerability", "vulnerability", "vulnerability", "vulnerability"), rows.map { (it as Map<*, *>)["kind"] })
+            assertEquals("NemesIIS", (rows.last() as Map<*, *>)["vulnerability"])
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun configEndpointsRecognizeCurrentTagsAndHistoricalHttpOnlyOnExactPaths() {
+        val dir = Files.createTempDirectory("tp-config")
+        try {
+            Files.writeString(dir.resolve("access.log"), listOf(
+                "apiConfig v2 0.000 - - - POST /api/config - Browser",
+                "restSettings v2 0.000 - - - GET /rest/settings - Browser",
+                "other v2http 0.000 - - - GET /API/config/?a=b a Browser",
+                "other v2http 0.000 - - - GET /rest/settings - Browser",
+                "other v2http 0.000 - - - GET /api/configuration - Browser",
+                "other v2http 0.000 - - - GET /rest/settings/x - Browser",
+                "other v2http 0.000 - - - GET /?next=/rest/settings next Browser"
+            ).joinToString("\n") { "99999.100 ::1 FI 404 $it" })
+            val rows = readActivity(dir, 100000)["recent"] as List<*>
+            assertEquals(List(3) { "http" } + List(4) { "config" }, rows.map { (it as Map<*, *>)["kind"] })
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun tbkRequiresDevicePathAndAllFourNames() {
+        val dir = Files.createTempDirectory("tp-tbk")
+        try {
+            val query = java.util.Base64.getEncoder().encodeToString("mdc=a\ncmd=b\nopt=c\nmdb=d".toByteArray())
+            Files.writeString(dir.resolve("access.log"), listOf(
+                "other v2http 0.000 - - - POST /device.rsp opt,cmd,mdb,mdc,,,, Browser",
+                "other v2http 0.000 - - - GET /DEVICE.RSP/ q1:$query Browser",
+                "vulnerability v2 0.000 - - - POST /device.rsp q1s:b3B0PWE= Browser",
+                "other v2http 0.000 - - - POST /device.rsp opt,cmd,mdb,cmd mdc",
+                "other v2http 0.000 - - - GET /device.rsp - Browser",
+                "other v2http 0.000 - - - GET /device.rsp.bak opt,cmd,mdb,mdc Browser"
+            ).joinToString("\n") { "99999.100 ::1 FI 404 $it" })
+            val rows = (readActivity(dir, 100000)["recent"] as List<*>).reversed().map { it as Map<*, *> }
+            assertEquals(List(3) { "vulnerability" } + List(3) { "http" }, rows.map { it["kind"] })
+            assertEquals(List(3) { "CVE-2024-3721" } + List(3) { null }, rows.map { it["vulnerability"] })
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun lapiMatchesRootAndChildrenIncludingLegacyPtz() {
+        val dir = Files.createTempDirectory("tp-ptz")
+        try {
+            Files.writeString(dir.resolve("access.log"), listOf(
+                "ptzConfig v2 0.000 - - - POST /LAPI/V1.0/PTZ/CustomProtocal/Configuration - Browser",
+                "other v2http 0.000 - - - POST /LAPI/V1.0/PTZ/CustomProtocal/Configuration TaskID Browser",
+                "other v2http 0.000 - - - GET /LAPI/V1.0/PTZ/CustomProtocal/Configuration/child - Browser",
+                "lapi v2 0.000 - - - PUT /lapi/device - Browser",
+                "other v2http 0.000 - - - GET /LAPI - Browser",
+                "other v2http 0.000 - - - GET /LAPItest - Browser",
+                "other v2http 0.000 - - - GET /?next=/LAPI/test next Browser"
+            ).joinToString("\n") { "99999.100 ::1 FI 404 $it" })
+            val rows = readActivity(dir, 100000)["recent"] as List<*>
+            assertEquals(List(2) { "http" } + List(5) { "cctv" }, rows.map { (it as Map<*, *>)["kind"] })
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun cctvRequiresSpecificEquipmentAssets() {
+        val dir = Files.createTempDirectory("tp-cctv")
+        try {
+            Files.writeString(dir.resolve("access.log"), listOf(
+                "other v2http 0.000 - - - GET /wmf/base/images/WiseNet_Logo_0.png - Browser",
+                "cctv v2 0.000 - - - GET /wmf/base/images/wisenet_icon.ico - Browser",
+                "other v2http 0.000 - - - GET /image/loginlogo-dh.jpg/?v=2 - Browser",
+                "other v2http 0.000 - - - GET /favicon.ico - Browser",
+                "other v2http 0.000 - - - GET /images/logo.png - Browser",
+                "other v2http 0.000 - - - GET /?next=/image/loginlogo-dh.jpg - Browser",
+                "other v2http 0.000 - - - GET /image/loginlogo-dh.jpg.bak - Browser"
+            ).joinToString("\n") { "99999.100 ::1 FI 404 $it" })
+            val rows = readActivity(dir, 100000)["recent"] as List<*>
+            assertEquals(List(4) { "http" } + List(3) { "cctv" },
+                rows.map { (it as Map<*, *>)["kind"] })
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun sapUploaderMatchesExactPathAcrossMethodsAndOldLogs() {
+        val dir = Files.createTempDirectory("tp-sap")
+        val path = "/developmentserver/metadatauploader"
+        try {
+            Files.writeString(dir.resolve("access.log"), listOf(
+                "other v2http 0.000 - - - GET $path - Browser",
+                "vulnerability v2 0.000 - - - POST ${path.uppercase()}/?test=1 - Browser",
+                "other v2http 0.000 - - - GET $path-more - $path",
+                "other v2http 0.000 - - - GET /?next=$path - Browser"
+            ).joinToString("\n") { "99999.100 ::1 FI 404 $it" })
+            val rows = readActivity(dir, 100000)["recent"] as List<*>
+            assertEquals(listOf("http", "http", "vulnerability", "vulnerability"), rows.map { (it as Map<*, *>)["kind"] })
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun shellMatchesOnlyExactHttpAndHttpsPaths() {
+        val dir = Files.createTempDirectory("tp-shell")
+        try {
+            Files.writeString(dir.resolve("access.log"), listOf(
+                "other v2http 0.000 - - - GET /shell - Browser",
+                "vulnerability v2 0.000 - - - POST /SHELL/ - Browser",
+                "other v2http 0.000 - - - GET /shellfish - /shell"
+            ).joinToString("\n") { "99999.100 ::1 FI 404 $it" })
+            val rows = readActivity(dir, 100000)["recent"] as List<*>
+            assertEquals(listOf("http", "vulnerability", "vulnerability"), rows.map { (it as Map<*, *>)["kind"] })
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun vpnProbeRequiresSstpMethodAndExactPath() {
+        val dir = Files.createTempDirectory("tp-vpn")
+        try {
+            val path = "/sra_{BA195980-CD49-458b-9E23-C84EE0ADCD75}/"
+            Files.writeString(dir.resolve("access.log"), listOf(
+                "other v2http 0.000 - - - SSTP_DUPLEX_POST $path - -",
+                "vpn v2 0.000 - - - SSTP_DUPLEX_POST $path - -",
+                "other v2http 0.000 - - - GET $path - -",
+                "other v2http 0.000 - - - SSTP_DUPLEX_POST ${path}extra - -"
+            ).joinToString("\n") { "99999.100 ::1 FI 404 $it" })
+            val rows = readActivity(dir, 100000)["recent"] as List<*>
+            assertEquals(listOf("http", "http", "vpn", "vpn"), rows.map { (it as Map<*, *>)["kind"] })
         } finally {
             dir.toFile().deleteRecursively()
         }
@@ -122,6 +310,72 @@ class HttpsActivityTest {
             assertEquals("Demo Browser 2", rows.first()["userAgent"])
             assertEquals("", rows[1]["request"])
             assertEquals(false, rows.last()["parametersKnown"])
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun queryPreviewsKeepDuplicatesAndNeverDisplayInvalidColumns() {
+        val dir = Files.createTempDirectory("tp-query")
+        try {
+            fun encoded(s: String) = java.util.Base64.getEncoder().encodeToString(s.toByteArray())
+            val query = "cmd=show test\ncmd=текст & =\ntoken=***\nempty="
+            val fields = listOf("q1:" + encoded(query), "q1s:" + encoded("opt=test"), "q1:!bad",
+                "q1:" + encoded("a=x\rbad"), "q1:" + encoded("a=" + "x".repeat(2047)), "!", "-")
+            Files.writeString(dir.resolve("access.log"), fields.mapIndexed { i, q ->
+                val version = if (i == 0) "v2http" else "v2"
+                "99999.100 ::1 FI 404 router $version 0.000 - - - GET /demo $q Demo Browser"
+            }.joinToString("\n"))
+            val rows = (readActivity(dir, 100000)["recent"] as List<*>).reversed().map { it as Map<*, *> }
+            assertEquals(query, rows[0]["parameterPreview"])
+            assertEquals(listOf("cmd", "cmd", "token", "empty"), rows[0]["parameters"])
+            assertEquals("opt=test", rows[1]["parameterPreview"])
+            assertEquals(true, rows[1]["parametersTruncated"])
+            assertTrue(rows.slice(2..5).all { it["parametersKnown"] == false && "parameterPreview" !in it })
+            assertEquals(true, rows.last()["parametersKnown"])
+            assertTrue(rows.all { it["userAgent"] == "Demo Browser" })
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun bodyReasonsAreSeparateFromHttpReasonsAndUnknownFieldsStayHidden() {
+        val dir = Files.createTempDirectory("tp-body")
+        try {
+            val body = "action=ping&password=***"
+            val encoded = java.util.Base64.getEncoder().encodeToString(body.toByteArray())
+            val fields = listOf("masked:$encoded", "h:json", "hidden", "b:$encoded",
+                "h:privateData", "b:/w==", "masked:!!")
+            Files.writeString(dir.resolve("access.log"), fields.reversed().joinToString("\n") {
+                "99999.100 ::1 FI 404 root v2http 0.001 20 $it denied POST / - Demo"
+            })
+            val rows = (readActivity(dir, 100000)["recent"] as List<*>).map { it as Map<*, *> }
+            assertEquals(listOf("masked", "json", "legacy", "plain", "invalid", "invalid", "invalid"),
+                rows.map { it["bodyReason"] })
+            assertEquals(body, rows.first()["body"])
+            assertTrue(rows.all { it["reason"] == "denied" && it["request"] == "POST /" })
+            assertFalse(rows.toString().contains("privateData"))
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun unknownBodyShapesAreBoundedAndKeptSeparateFromRequestMetadata() {
+        val dir = Files.createTempDirectory("tp-shape")
+        try {
+            fun encode(text: String) = "shape:" + java.util.Base64.getEncoder().encodeToString(text.toByteArray())
+            val fields = listOf(encode("ptz(zoom 14; tilt -3)"), encode("ptz(***)..."),
+                "h:format", encode("bad\nline"), encode("x".repeat(257)), "shape:!!!", encode("<b>"))
+            Files.writeString(dir.resolve("access.log"), fields.reversed().joinToString("\n") {
+                "99999.100 192.0.2.1 FI 404 lapi v2http 0.001 20 $it - POST /LAPI/ q1:VGFza0lEPTE= Demo"
+            })
+            val rows = (readActivity(dir, 100000)["recent"] as List<*>).map { it as Map<*, *> }
+            assertEquals(listOf("shape", "shape", "format", "invalid", "invalid", "invalid", "invalid"),
+                rows.map { it["bodyReason"] })
+            assertEquals("ptz(zoom 14; tilt -3)", rows.first()["body"])
+            assertEquals("ptz(***)...", rows[1]["body"])
+            assertTrue(rows.drop(2).all { it["body"] == "hidden" })
+            assertTrue(rows.all { it["parameterPreview"] == "TaskID=1" && it["kind"] == "cctv" })
         } finally {
             dir.toFile().deleteRecursively()
         }

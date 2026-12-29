@@ -17,6 +17,35 @@ import tickerping.persistence.change
 import tickerping.persistence.transaction
 
 class DashboardTest : PostgresTest() {
+    @Test fun certificateOrPassword() {
+        val proof = "a".repeat(64)
+        for (configured in listOf(null, proof)) {
+            val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+            registerDashboard(server, AdminConfig("test", "test", configured))
+            server.start()
+            try {
+                val client = HttpClient.newHttpClient()
+                fun request(vararg values: String, basic: Boolean = false, ban: Boolean = false): Int {
+                    val path = if (ban) "api/security/ban" else "api/security"
+                    val req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:${server.address.port}/admin/$path"))
+                    for (value in values) req.header("X-TP-Cert-Proof", value)
+                    if (basic) req.header("Authorization", "Basic dGVzdDp0ZXN0")
+                    if (ban) req.POST(HttpRequest.BodyPublishers.noBody())
+                    return client.send(req.build(), HttpResponse.BodyHandlers.discarding()).statusCode()
+                }
+                assertEquals(401, request())
+                assertEquals(401, request("SUCCESS"))
+                assertEquals(401, request("b".repeat(64)))
+                assertEquals(401, request(proof, proof))
+                assertEquals(200, request(basic = true))
+                assertEquals(if (configured == null) 401 else 200, request(proof))
+                assertEquals(if (configured == null) 401 else 403, request(proof, ban = true))
+            } finally {
+                server.stop(0)
+            }
+        }
+    }
+
     @Test fun trafficUsesMoscowDaysAndLeavesGapsEmpty() {
         val midnight = java.time.Instant.parse("2026-12-21T21:00:00Z").epochSecond
         transaction {

@@ -132,7 +132,18 @@ def ssh_summary(events, country, now):
     return data
 
 
+def note_last(row, statements, now):
+    if not row.get('packets'):
+        return
+    for part in statements:
+        used = (part.get('last') or {}).get('used')
+        if isinstance(used, int) and 0 <= used < now * 1000:
+            row['lastPacket'] = int(now - used / 1000)
+            return
+
+
 def subnet_rules(entries):
+    now = time.time()
     networks = {}
     for entry in entries:
         expr = entry.get('rule', {}).get('expr', [])
@@ -156,10 +167,12 @@ def subnet_rules(entries):
                     net = ipaddress.ip_network((prefix['addr'], prefix['len']))
                     packets = next((p['counter']['packets'] for p in expr if 'counter' in p), None)
                     networks[net] = dict(cidr=str(net), size=net.num_addresses, packets=packets)
+                    note_last(networks[net], expr, now)
     return networks
 
 
 def full_blocks(entries):
+    now = time.time()
     sets = {s['name']: s.get('elem', []) for entry in entries if (s := entry.get('set'))}
     networks = {}
     for entry in entries:
@@ -167,7 +180,7 @@ def full_blocks(entries):
         expr = rule.get('expr', [])
         if rule.get('chain') != 'inbound' or not any('drop' in part for part in expr):
             continue
-        conditions = [part for part in expr if 'counter' not in part and 'drop' not in part]
+        conditions = [part for part in expr if 'counter' not in part and 'drop' not in part and 'last' not in part]
         if len(conditions) != 1:
             continue
         match = conditions[0].get('match', {})
@@ -176,20 +189,32 @@ def full_blocks(entries):
             continue
         source = match['right']
         group = isinstance(source, str) and source.startswith('@')
-        packets = None if group else next((p['counter']['packets'] for p in expr if 'counter' in p), None)
+        rule_packets = next((p['counter'].get('packets') for p in expr if 'counter' in p), None)
         for item in (sets[source[1:]] if group else [source]):
+            # A set's rule counter covers all members. Older sets have no per-IP data.
+            statements = [] if group else expr
+            packets = None if group else rule_packets
+            if group and isinstance(item, dict) and 'elem' in item:
+                element = item['elem']
+                item = element['val']
+                statements = [element]
+                packets = element.get('counter', {}).get('packets')
             if isinstance(item, dict):
                 prefix = item['prefix']
                 item = (prefix['addr'], prefix['len'])
             net = ipaddress.ip_network(item)
             label = str(net.network_address) if net.num_addresses == 1 else str(net)
             networks[net] = dict(cidr=label, size=net.num_addresses, packets=packets, allPorts=True)
+            note_last(networks[net], statements, now)
+            tag = re.fullmatch(r'tp-distributed-([0-9]+)', rule.get('comment', ''))
+            if tag and net.version == 4 and net.prefixlen == 24:
+                networks[net].update(banReason='distributed', bannedAt=int(tag[1]))
             if source in ("@auto_blocked", "@auto_blocked6"):
                 networks[net]["automatic"] = True
     return networks
 
 
-BAN_REASONS = {'router', 'env', 'adminScan', 'cgi', 'vpn', 'vulnerability', 'vcs', 'wordpress', 'ports'}
+BAN_REASONS = {'apiConfig', 'restSettings', 'ptzConfig', 'lapi', 'router', 'env', 'adminScan', 'cgi', 'cctv', 'vpn', 'vulnerability', 'vcs', 'wordpress', 'ports'}
 
 
 def ban_reasons(path):
@@ -206,6 +231,21 @@ def ban_reasons(path):
     return result
 
 
+# nft 1.0.9 emits only the first statement per set element in JSON. With
+# "counter; last;" the second is available in numeric text ("last used 12s").
+# Only enrich existing rows. Never infer a packet time from the poll time.
+SET_HIT = re.compile(r'(?<![\w.:/])([0-9a-fA-F:.]+)\s+counter packets \d+ bytes \d+ last used (\d+)(ms|s)\b')
+
+
+def set_last_packets(networks, text, now):
+    for address, elapsed, unit in SET_HIT.findall(text):
+        row = networks.get(ipaddress.ip_network(address))
+        if row and row.get('allPorts') and row.get('packets') and 'lastPacket' not in row:
+            age = int(elapsed) / (1000 if unit == 'ms' else 1)
+            if age < now:
+                row['lastPacket'] = int(now - age)
+
+
 def add_subnets(data, db=None):
     networks = {}
     errors = (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError)
@@ -218,12 +258,22 @@ def add_subnets(data, db=None):
     try:
         raw = subprocess.check_output(['/usr/sbin/nft', '-j', 'list', 'table', 'inet',
                                        'tickerping_ip_deny'], timeout=5)
-        networks.update(full_blocks(json.loads(raw)['nftables']))
+        entries = json.loads(raw)['nftables']
+        networks.update(full_blocks(entries))
     except errors:
         data['fullRulesUnavailable'] = True
         if data.get('sshRulesUnavailable'):
             data['subnets'] = None
             return
+    if not data.get('fullRulesUnavailable') and any(
+            'last' in part for item in entries for part in item.get('set', {}).get('stmt', [])):
+        try:
+            text = subprocess.check_output(['/usr/sbin/nft', '-n', 'list', 'table', 'inet',
+                                            'tickerping_ip_deny'], text=True, timeout=5)
+            set_last_packets(networks, text, time.time())
+        except errors:
+            # Missing timestamps must never hide the blocklist or its counters.
+            pass
     reasons = ban_reasons(Path('/etc/tickerping/ip-deny.nft'))
     for info in networks.values():
         if info.get('automatic') and info['cidr'] in reasons:
@@ -235,7 +285,10 @@ def add_subnets(data, db=None):
                 info['country'] = entry.get('country', {}).get('iso_code', '')
     data['subnets'] = list(networks.values())
     auto = {net.network_address for net, info in networks.items() if info.get('automatic')}
+    distributed = {n for n, info in networks.items() if info.get('banReason') == 'distributed'}
     for row in data.get('firewall', {}).get('sources', []) + data['sources']:
+        if any(ipaddress.ip_address(row['ip']) in n for n in distributed):
+            row.update(automatic=True, banReason='distributed')
         if ipaddress.ip_address(row['ip']) in auto:
             row['automatic'] = True
             raw = str(ipaddress.ip_address(row['ip']))
@@ -375,8 +428,9 @@ def autoban_summary(subnets, web, rules, state=Path('/var/lib/tickerping-ssh/por
         tmp.replace(state)
     ports = len(known | times.keys())
     categories = {
-        'router': rules.ROUTER, 'admin': rules.ADMIN + rules.EXACT,
-        'vcs': rules.VCS, 'config': ('.env', '/wp-config.php'), 'vulnerability': rules.POST,
+        'router': rules.ROUTER, 'admin': rules.ADMIN + rules.EXACT + (rules.PHP, rules.HTML),
+        'vcs': rules.VCS, 'config': rules.CONFIG_RULES, 'vulnerability': rules.REASON_RULES['vulnerability'], 'vpn': (rules.SSTP,),
+        'cgi': (rules.CGI,), 'cctv': rules.CCTV + (rules.LAPI,),
     }
     groups = [dict(key='ports', ips=ports, last=max(times.values(), default=None))]
     for key, names in categories.items():
@@ -413,8 +467,9 @@ def main():
             import sys
             sys.path.insert(0, str(Path(__file__).resolve().parent))
             import web_rules
-            active = {r['cidr'] for r in data['subnets'] if r.get('automatic') and r.get('banReason') != 'ports'}
-            data['webRules'] = web_rules.report(active, web_rules.tickets())
+            active = {r['cidr']: r.get('banReason') for r in data['subnets']
+                      if r.get('automatic') and r.get('banReason') != 'ports'}
+            data['webRules'] = web_rules.report(active, web_rules.tickets(active))
             data['autoban'] = autoban_summary(data['subnets'], data['webRules'], web_rules)
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
             print('Web rule statistics unavailable', type(error).__name__)
