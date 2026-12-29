@@ -1,0 +1,17 @@
+table inet tickerping_meter {
+    counter arrived {}
+    counter passed {}
+    counter connections {}
+
+    chain before_bans {
+        type filter hook prerouting priority -320; policy accept;
+        iifname "ens3" counter name arrived
+    }
+
+    chain after_filter {
+        type filter hook input priority 100; policy accept;
+        iifname "ens3" counter name passed
+        # IPS_CONFIRMED (8) excludes retransmitted SYNs of tracked connections.
+        iifname "ens3" ct direction original ct state new ct status & 8 == 0 tcp flags & (syn | ack | rst | fin) == syn counter name connections
+    }
+}

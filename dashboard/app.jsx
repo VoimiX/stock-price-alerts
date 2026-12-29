@@ -407,6 +407,11 @@ const netTime=(ts,hourly=true)=>new Date(ts*1000).toLocaleString('ru-RU',{
     ...(hourly?{hour:'2-digit',minute:'2-digit'}:{})
 })
 const netSize=n=>n==null?'—':n>=1e9?fmt(+(n/1e9).toFixed(2))+' ГБ':fmt(+(n/1e6).toFixed(1))+' МБ'
+const fwSize=n=>n==null?'—':n>0&&n<10000?'<0,01 МБ':fmt(+(n/1e6).toFixed(2))+' МБ'
+const dropShare=(passed,dropped)=>Number.isFinite(passed)&&Number.isFinite(dropped)&&passed>=0&&dropped>=0&&passed+dropped>0?
+    100*dropped/(passed+dropped):null
+const formatShare=value=>value==null?'—':(value>0&&value<0.1?'<0,1':fmt(+value.toFixed(1)))+'%'
+
 function NetworkTraffic({updated}){
     const [range,pick]=useState('7d')
     const [data,setData]=useState(null)
@@ -421,13 +426,21 @@ function NetworkTraffic({updated}){
         return ()=>controller.abort()
     },[range,updated])
     const hourly=range==='24h'
+    const [showMeter,toggleMeter]=useState(true)
     const rows=(data?.points||[]).map(r=>({...r,
+        droppedPercent:dropShare(r.fwPassed,r.fwDropped),
+        allowedMB:r.fwPassed==null?null:r.fwPassed/1e6,blockedMB:r.fwDropped==null?null:r.fwDropped/1e6,
         incoming:r.rx==null?null:r.rx/1e6,outgoing:r.tx==null?null:r.tx/1e6,
         requests:r.http==null&&r.https==null&&r.legacy==null?null:(r.http||0)+(r.https||0)+(r.legacy||0)
     }))
     const sum=k=>rows.reduce((n,r)=>r[k]==null?n:(n??0)+r[k],null)
     const countries=Object.entries(data?.countries||{}).map(([country,count])=>({country,count})).sort((a,b)=>b.count-a.count)
     const total=countries.reduce((n,c)=>n+c.count,0)
+    const passed=sum('fwPassed'),dropped=sum('fwDropped')
+    const peakShare=Math.max(0,...rows.map(r=>r.droppedPercent??0))
+    const shareCeiling=Math.max(10,Math.ceil(peakShare/10)*10)
+    const visible=rows.slice().reverse().slice(page*7,page*7+7)
+    const meterCoverage=data&&Math.min(100,Math.floor((sum('fwSeconds')||0)*1000/(data.until-data.from))/10)
     const coverage=data&&Math.min(100,Math.round((sum('sampleSeconds')||0)*100/(data.until-data.from)))
     return <section className="network history">
         <div className="split"><h2>Сетевой трафик</h2><div className="range">
@@ -448,7 +461,23 @@ function NetworkTraffic({updated}){
                 <Card icon={Activity} label="Веб-запросы" color="violet" value={sum('requests')} note={'Подозрительные · '+fmt(sum('suspicious'))}/>
                 <Card icon={ShieldAlert} label="Отказы SSH" color="amber" value={sum('failed')} note={'Входы · '+fmt(sum('accepted'))}/>
             </div>
+            <div className="split"><h2>Входящий трафик через файрвол</h2>
+                <small>{passed==null?'За период нет замеров':('Замеры за '+(meterCoverage?fmt(meterCoverage):'<0,1')+'% периода')}</small>
+            </div>
+            <div className="cards">
+                <Card icon={Shield} label="Пропущено" value={fwSize(passed)} color="green" note="После всех правил"/>
+                <Card icon={Ban} label="Отброшено" value={fwSize(dropped)} color="amber" note="Включая бессрочные баны"/>
+                <Card icon={Activity} label="Новые соединения" value={sum('fwNew')} note="Разрешённые TCP SYN без повторов"/>
+                <Card icon={ShieldAlert} label="Доля блокировок" value={formatShare(dropShare(passed,dropped))} color="violet" note="По объёму входящего трафика"/>
+            </div>
+            <small>Учтены входящие IP-пакеты. Новое TCP-соединение считается по первому разрешённому SYN, даже если клиент не завершил подключение.</small>
+            <Trend key={'share-'+range} rows={rows} title="Доля отброшенного трафика" unit="%" bounds={[0,shareCeiling]}
+                series={{droppedPercent:'Отброшено'}} formatValue={formatShare}
+                formatTime={r=>netTime(r.ts,hourly)+(!hourly&&r.fwSeconds!=null&&r.fwSeconds<86400?' · неполные сутки':'')}
+                detail="Нет данных для расчёта доли за период"/>
             <div className="pair" key={range}>
+                <Trend rows={rows} title="Файрвол" unit="МБ" series={{allowedMB:'Пропущено',blockedMB:'Отброшено'}}/>
+                <Trend rows={rows} title="Новые TCP-соединения" unit="шт." series={{fwNew:'Разрешено'}}/>
                 <Trend rows={rows} title="Трафик VDS" unit="МБ" series={{incoming:'Входящий',outgoing:'Исходящий'}}/>
                 <Trend rows={rows} title="Веб-запросы" unit="шт." series={{http:'HTTP',https:'HTTPS',suspicious:'Подозрительные'}}/>
                 <Trend rows={rows} title="Входы по SSH" unit="попытки" series={{accepted:'Успешные',failed:'Отказы'}}/>
@@ -460,7 +489,7 @@ function NetworkTraffic({updated}){
                 <small>География веб-запросов · {fmt(total)} в журнале с разбивкой по странам</small>
                 <CountryShares countries={countries.slice(0,10)} total={total}/>
             </div>
-            <small>Страны определены по веб-запросам с GeoIP. Внутренние проверки с localhost исключены. Файрвол записывает только часть пакетов. Один IP может вызвать несколько блокировок.</small>
+            <small>Страны определены по веб-запросам с GeoIP. Внутренние проверки с localhost исключены. Журнал NFLOG содержит только часть пакетов. Счётчики объёма работают независимо от него. Один IP может вызвать несколько блокировок.</small>
             <div className="split"><small>МСК · прочерк означает отсутствие данных</small>
                 {rows.length>7&&<div className="range">
                     <button disabled={!page} onClick={()=>setPage(page-1)}>Назад</button>
@@ -468,10 +497,18 @@ function NetworkTraffic({updated}){
                     <button disabled={(page+1)*7>=rows.length} onClick={()=>setPage(page+1)}>Далее</button>
                 </div>}
             </div>
+            <div className="range">
+                <button aria-pressed={showMeter} onClick={()=>toggleMeter(true)}>Файрвол</button>
+                <button aria-pressed={!showMeter} onClick={()=>toggleMeter(false)}>Сеть и сервисы</button>
+            </div>
+            {showMeter?<Table title={hourly?'Файрвол по часам':'Файрвол по дням'}
+                cols={[hourly?'Начало часа':'Дата','Пропущено','Отброшено','Новые TCP','Доля блокировок','Замеры, мин']}
+                rows={visible.map(r=>[netTime(r.ts,hourly),fwSize(r.fwPassed),fwSize(r.fwDropped),
+                    fmt(r.fwNew),formatShare(r.droppedPercent),r.fwSeconds==null?'—':fmt(Math.round(r.fwSeconds/60))])}/>:<>
             <Table title={hourly?'По часам':'По дням'} cols={[hourly?'Начало часа':'Дата','Входящий','Исходящий','Веб','Подозрит.','Отказы SSH','Пакеты¹','Баны веб','Баны SSH']}
-                rows={rows.slice().reverse().slice(page*7,page*7+7).map(r=>[netTime(r.ts,hourly),netSize(r.rx),netSize(r.tx),
+                rows={visible.map(r=>[netTime(r.ts,hourly),netSize(r.rx),netSize(r.tx),
                     ...[r.requests,r.suspicious,r.failed,r.drops,r.webBans,r.sshBans].map(fmt)])}/>
-            <small>¹ Отброшенные пакеты по журналу NFLOG. Ранние записи nginx без разделения по протоколам включены только в общее число веб-запросов.</small>
+            <small>¹ Отброшенные пакеты по журналу NFLOG. Ранние записи nginx без разделения по протоколам включены только в общее число веб-запросов.</small></>}
         </>}
     </section>
 }

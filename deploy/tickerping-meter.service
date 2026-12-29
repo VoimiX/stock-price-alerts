@@ -1,0 +1,9 @@
+[Unit]
+Description=Passive TickerPing firewall counters
+After=nftables.service
+Before=tickerping-traffic.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -ec '/usr/sbin/nft list table inet tickerping_meter >/dev/null 2>&1 || /usr/bin/tr -d "\\r" < /etc/tickerping/traffic.nft | /usr/sbin/nft -f -'

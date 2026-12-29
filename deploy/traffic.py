@@ -68,6 +68,52 @@ def network(rows, start, now):
                 add_sample(rows, end, int(a[1]), float(a[6]), float(a[7]))
 
 
+def meter_delta(previous, current, hours):
+    if not previous or previous['boot'] != current['boot']:
+        return
+    start, end = previous['at'], current['at']
+    seconds = end - start
+    if not 0 < seconds <= 900:
+        return
+    arrived, passed, opened = (current[k] - previous[k] for k in ('arrived', 'passed', 'connections'))
+    if min(arrived - passed, passed, opened) < 0:
+        return
+    totals = dict(fwPassed=passed, fwDropped=arrived - passed, fwNew=opened, fwSeconds=seconds)
+    # Difference of rounded cumulative shares preserves integer totals at midnight.
+    cursor = start
+    while cursor < end:
+        hour = cursor // HOUR * HOUR
+        stop = min(end, hour + HOUR)
+        row = hours.setdefault(str(hour), {})
+        for key, total in totals.items():
+            left = round(total * (cursor - start) / seconds)
+            right = round(total * (stop - start) / seconds)
+            row[key] = row.get(key, 0) + right - left
+        cursor = stop
+
+
+def firewall(rows, now):
+    state = STAMP.with_name('meter.json')
+    saved = json.loads(state.read_text()) if state.exists() else {}
+    output = subprocess.check_output(
+        ['/usr/sbin/nft', '-j', 'list', 'table', 'inet', 'tickerping_meter'],
+        text=True, timeout=5)
+    counters = {r['counter']['name']: r['counter'] for r in json.loads(output)['nftables']
+                if 'counter' in r}
+    sample = dict(at=now, boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),
+                  arrived=counters['arrived']['bytes'], passed=counters['passed']['bytes'],
+                  connections=counters['connections']['packets'])
+    hours = saved.get('hours', {})
+    meter_delta(saved.get('sample'), sample, hours)
+    # Keep unsaved hours across DB failures. Replay absolute hourly values via save().
+    hours = {h: v for h, v in hours.items() if int(h) in rows}
+    tmp = state.with_suffix('.tmp')
+    tmp.write_text(json.dumps(dict(sample=sample, hours=hours)))
+    tmp.replace(state)
+    for h, values in hours.items():
+        rows[int(h)].update(values)
+
+
 def collect(start, now):
     rows = {h: Counter() for h in range(start, now + 1, HOUR)}
 
@@ -80,6 +126,10 @@ def collect(start, now):
                 for key in keys:
                     row.setdefault(key, 0)
 
+    try:
+        firewall(rows, now)
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        print('Firewall counters unavailable:', error, file=sys.stderr)
     network(rows, start, now)
     web = Path('/var/log/tickerping-https/access.log')
     since = int(web.with_name('started').read_text())

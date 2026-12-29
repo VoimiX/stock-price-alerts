@@ -8,18 +8,18 @@ const stamp=(ts,day=false,clock=true)=>new Date(ts*1000).toLocaleString('ru-RU',
     ...(clock?{hour:'2-digit',minute:'2-digit'}:{})
 })
 
-export function Trend({rows,title,unit,series,percent=false,detail,children}){
+export function Trend({rows,title,unit,series,bounds,detail,formatValue=display,formatTime,children}){
     const [cursor,setCursor]=useState(null)
     const keys=Object.keys(series)
     const values=rows.flatMap(row=>keys.map(k=>row[k])).filter(Number.isFinite)
-    const high=percent?100:Math.max(...values)
-    const low=percent?0:Math.min(...values)
+    const [low,high]=bounds??[Math.min(...values),Math.max(...values)]
     const padding=high===low?Math.max(0.01,Math.abs(high)*0.01):0
     const min=low-padding, max=high+padding
     const x=i=>i*400/(rows.length-1)
     const y=v=>115-110*(v-min)/(max-min)
     const index=cursor??rows.findLastIndex(r=>keys.some(k=>r[k]!=null))
     const row=rows[index]
+    const label=row&&formatTime?.(row)
     const long=rows.at(-1).ts-rows[0].ts>86400
     function select(e){
         const rect=e.currentTarget.getBoundingClientRect()
@@ -29,10 +29,10 @@ export function Trend({rows,title,unit,series,percent=false,detail,children}){
         <h2>{title} · {unit}</h2>
         {children}
         {!values.length?<div className="noSamples">{detail||'Нет замеров за период'}</div>:<>
-            <div className="readout">{keys.map((k,j)=><b key={k} style={{color:colors[j]}}>{series[k]} {display(row?.[k])}</b>)}
-                <small>{row&&stamp(row.sample??row.ts,true)}</small></div>
+            <div className="readout">{keys.map((k,j)=><b key={k} style={{color:colors[j]}}>{series[k]} {formatValue(row?.[k])}</b>)}
+                <small>{row&&(label??stamp(row.sample??row.ts,true))}</small></div>
             <div className="timeline" role="slider" aria-label={title} aria-valuemin={0} aria-valuemax={rows.length-1}
-                aria-valuenow={index} aria-valuetext={row&&stamp(row.ts,true)+' '+keys.map(k=>display(row[k])).join(', ')}
+                aria-valuenow={index} aria-valuetext={row&&(label??stamp(row.ts,true))+' '+keys.map(k=>formatValue(row[k])).join(', ')}
                 tabIndex={0} onPointerDown={select} onPointerMove={select} onPointerLeave={e=>{if(e.pointerType==='mouse')setCursor(null)}}
                 onKeyDown={e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight')setCursor(Math.max(0,Math.min(rows.length-1,index+(e.key==='ArrowLeft'?-1:1))))}}>
                 <svg viewBox="0 0 400 120" preserveAspectRatio="none">
@@ -62,14 +62,14 @@ function Graphs({data}){
     return <>
         <small>МСК · интервал {step/60} мин · {points.length?'данные с '+stamp(points[0].sample,true):'ожидаем первый замер'}</small>
         <div className="pair">
-            <Trend rows={rows} title="CPU сервера" unit="%" series={{cpu:'CPU'}} percent/>
+            <Trend rows={rows} title="CPU сервера" unit="%" series={{cpu:'CPU'}} bounds={[0,100]}/>
             <Trend rows={rows} title="Память сервера" unit="МБ" series={{ram:'RAM',swap:'SWAP'}}/>
             <Trend rows={rows} title="PostgreSQL" unit="МБ" series={{db:'Размер'}}>
                 <small className="db-change">За последние 24 ч · {dbChange24h==null?'недостаточно данных':
                     (dbChange24h>0?'+':'')+display(dbChange24h/1e6)+' МБ'}</small>
             </Trend>
             <Trend rows={rows} title="HikariCP" unit="соединения" series={{active:'Пик активных'}}/>
-            <Trend rows={rows} title="Caffeine" unit="%" series={{cache:'Доля попаданий'}} percent detail="Нет обращений к кэшу рейтингов"/>
+            <Trend rows={rows} title="Caffeine" unit="%" series={{cache:'Доля попаданий'}} bounds={[0,100]} detail="Нет обращений к кэшу рейтингов"/>
         </div>
         <small>Пустые интервалы означают отсутствие данных.</small>
     </>

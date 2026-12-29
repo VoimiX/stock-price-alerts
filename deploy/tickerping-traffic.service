@@ -1,6 +1,7 @@
 [Unit]
 Description=Aggregate TickerPing network statistics
-After=postgresql.service
+After=postgresql.service tickerping-meter.service
+Wants=tickerping-meter.service
 
 [Service]
 Type=oneshot
@@ -13,7 +14,7 @@ ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 NoNewPrivileges=true
-RestrictAddressFamilies=AF_UNIX
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
 UMask=0077
 TimeoutStartSec=120
 Nice=15

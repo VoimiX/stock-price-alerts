@@ -1,7 +1,7 @@
 import unittest
 
 from collections import Counter
-from traffic import add_sample, parse_web, BAN
+from traffic import add_sample, parse_web, BAN, meter_delta
 
 
 class TrafficTest(unittest.TestCase):
@@ -11,6 +11,22 @@ class TrafficTest(unittest.TestCase):
         self.assertEqual(rows[0]['rx'], 3072)
         self.assertEqual(rows[3600]['tx'], 4096)
         self.assertEqual(rows[3600]['sampleSeconds'], 2)
+
+    def test_meter(self):
+        old = dict(at=3500, boot='a', arrived=300, passed=200, connections=7)
+        new = dict(at=3800, boot='a', arrived=1300, passed=900, connections=12)
+        hours = {}
+        meter_delta(old, new, hours)
+        self.assertEqual(hours['0'], dict(fwPassed=233, fwDropped=100, fwSeconds=100, fwNew=2))
+        self.assertEqual(hours['3600'], dict(fwPassed=467, fwDropped=200, fwSeconds=200, fwNew=3))
+        meter_delta(new, dict(new, at=4100), hours)
+        self.assertEqual(hours['3600']['fwSeconds'], 500)
+        self.assertEqual(hours['3600']['fwNew'], 3)
+        for previous in [None, new, dict(old, boot='b'), dict(old, at=100),
+                         dict(old, connections=18), dict(old, arrived=900)]:
+            skipped = {}
+            meter_delta(previous, new, skipped)
+            self.assertEqual(skipped, {})
 
     def test_request_categories(self):
         totals = Counter()
